@@ -9,6 +9,7 @@
 #include <memory>
 
 class QAction;
+class QMenu;
 class QTableView;
 
 class MainWindow : public QMainWindow {
@@ -30,10 +31,14 @@ private slots:
 private:
     void createActions();
     void createDock();
+    bool loadSkeletonFromFile(const QString& path);
+    QString defaultSkeletonsDir() const;
+    void refreshDefaultSkeletonMenu();
 
     SkeletonViewport* m_viewport = nullptr;
     QTableView* m_jointView = nullptr;
     SkeletonTreeModel* m_jointModel = nullptr;
+    QMenu* m_defaultSkeletonMenu = nullptr;
     QAction* m_highlightLeavesAction = nullptr;
     QAction* m_showAxesAction = nullptr;
     QAction* m_setCenterAction = nullptr;

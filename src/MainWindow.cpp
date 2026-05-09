@@ -1,11 +1,16 @@
 #include "MainWindow.h"
 
 #include <QAction>
+#include <QCoreApplication>
 #include <QDockWidget>
+#include <QDir>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QHeaderView>
 #include <QItemSelectionModel>
 #include <QKeySequence>
+#include <QMenu>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QStatusBar>
 #include <QTableView>
@@ -39,13 +44,28 @@ void MainWindow::openSkeleton()
         return;
     }
 
+    loadSkeletonFromFile(path);
+}
+
+void MainWindow::setHighlightLeaves(bool enabled)
+{
+    m_viewport->setHighlightLeaves(enabled);
+}
+
+void MainWindow::setShowAxes(bool enabled)
+{
+    m_viewport->setShowAxes(enabled);
+}
+
+bool MainWindow::loadSkeletonFromFile(const QString& path)
+{
     SkeletonImporter importer;
     auto skeleton = importer.loadFromFile(path);
     if (!skeleton) {
         QMessageBox::critical(this,
                               QStringLiteral("Could not open skeleton"),
                               importer.lastError());
-        return;
+        return false;
     }
 
     m_skeleton = std::make_shared<Skeleton>(std::move(*skeleton));
@@ -58,17 +78,11 @@ void MainWindow::openSkeleton()
     m_setCenterAction->setEnabled(false);
     m_resetCenterAction->setEnabled(false);
     m_deleteJointAction->setEnabled(false);
-    statusBar()->showMessage(QStringLiteral("Loaded %1 joints").arg(m_skeleton->joints.size()), 5000);
-}
-
-void MainWindow::setHighlightLeaves(bool enabled)
-{
-    m_viewport->setHighlightLeaves(enabled);
-}
-
-void MainWindow::setShowAxes(bool enabled)
-{
-    m_viewport->setShowAxes(enabled);
+    statusBar()->showMessage(QStringLiteral("Loaded %1 joints from %2")
+                                 .arg(m_skeleton->joints.size())
+                                 .arg(QFileInfo(path).fileName()),
+                             5000);
+    return true;
 }
 
 void MainWindow::setSelectedJointAsCenter()
@@ -149,13 +163,67 @@ void MainWindow::updateSelectedJoint(const QModelIndex& current)
     m_deleteJointAction->setEnabled(m_selectedJointId >= 0);
 }
 
+QString MainWindow::defaultSkeletonsDir() const
+{
+    const QStringList candidates = {
+        QDir::current().absoluteFilePath(QStringLiteral("skeletons")),
+        QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(QStringLiteral("skeletons")),
+        QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(QStringLiteral("../skeletons")),
+    };
+
+    for (const auto& candidate : candidates) {
+        if (QDir(candidate).exists()) {
+            return QDir(candidate).absolutePath();
+        }
+    }
+
+    return QDir::current().absoluteFilePath(QStringLiteral("skeletons"));
+}
+
+void MainWindow::refreshDefaultSkeletonMenu()
+{
+    if (!m_defaultSkeletonMenu) {
+        return;
+    }
+
+    m_defaultSkeletonMenu->clear();
+
+    QDir dir(defaultSkeletonsDir());
+    const QStringList filters = {
+        QStringLiteral("*.fbx"),
+        QStringLiteral("*.gltf"),
+        QStringLiteral("*.glb"),
+    };
+    const QFileInfoList files = dir.entryInfoList(filters, QDir::Files | QDir::Readable, QDir::Name);
+
+    if (files.empty()) {
+        auto* emptyAction = m_defaultSkeletonMenu->addAction(QStringLiteral("No skeletons found"));
+        emptyAction->setEnabled(false);
+        return;
+    }
+
+    for (const auto& file : files) {
+        auto* action = m_defaultSkeletonMenu->addAction(file.fileName());
+        connect(action, &QAction::triggered, this, [this, path = file.absoluteFilePath()] {
+            loadSkeletonFromFile(path);
+        });
+    }
+}
+
 void MainWindow::createActions()
 {
+    auto* fileMenu = menuBar()->addMenu(QStringLiteral("File"));
+    auto* openAction = fileMenu->addAction(QStringLiteral("Open Skeleton..."));
+    connect(openAction, &QAction::triggered, this, &MainWindow::openSkeleton);
+
+    m_defaultSkeletonMenu = fileMenu->addMenu(QStringLiteral("Default Skeletons"));
+    connect(m_defaultSkeletonMenu, &QMenu::aboutToShow, this, &MainWindow::refreshDefaultSkeletonMenu);
+    refreshDefaultSkeletonMenu();
+
     auto* toolbar = addToolBar(QStringLiteral("Main"));
     toolbar->setMovable(false);
 
-    auto* openAction = toolbar->addAction(QStringLiteral("Open Skeleton..."));
-    connect(openAction, &QAction::triggered, this, &MainWindow::openSkeleton);
+    toolbar->addAction(openAction);
 
     m_highlightLeavesAction = toolbar->addAction(QStringLiteral("Highlight Leaves"));
     m_highlightLeavesAction->setCheckable(true);
