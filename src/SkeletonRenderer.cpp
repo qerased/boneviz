@@ -1,5 +1,7 @@
 #include "SkeletonRenderer.h"
 
+#include "SkeletonColors.h"
+
 #include <QOpenGLFunctions>
 
 #if defined(Q_OS_MACOS)
@@ -11,9 +13,9 @@
 #include <algorithm>
 
 namespace {
-void setColor(float r, float g, float b)
+void setColor(const QColor& color)
 {
-    glColor3f(r, g, b);
+    glColor3f(color.redF(), color.greenF(), color.blueF());
 }
 
 QVector3D shiftedPosition(const Joint& joint, const QVector3D& originOffset)
@@ -40,12 +42,13 @@ void SkeletonRenderer::render(QOpenGLFunctions*,
 
     glLineWidth(2.0f);
     glBegin(GL_LINES);
-    setColor(0.62f, 0.68f, 0.72f);
+    const SkeletonColorState colorState { highlightLeaves, selectedJointId };
     for (const auto& joint : skeleton.joints) {
         if (joint.parentId < 0 || joint.parentId >= static_cast<int>(skeleton.joints.size())) {
             continue;
         }
 
+        setColor(SkeletonColors::edgeColor(joint, colorState));
         const auto& parent = skeleton.joints[static_cast<size_t>(joint.parentId)];
         const QVector3D parentPosition = shiftedPosition(parent, originOffset);
         const QVector3D jointPosition = shiftedPosition(joint, originOffset);
@@ -57,16 +60,7 @@ void SkeletonRenderer::render(QOpenGLFunctions*,
     glPointSize(8.0f);
     glBegin(GL_POINTS);
     for (const auto& joint : skeleton.joints) {
-        if (joint.id == selectedJointId) {
-            setColor(1.0f, 0.82f, 0.18f);
-        } else if (joint.parentId < 0) {
-            setColor(0.20f, 0.78f, 1.0f);
-        } else if (highlightLeaves && joint.isLeaf) {
-            setColor(1.0f, 0.22f, 0.30f);
-        } else {
-            setColor(0.90f, 0.93f, 0.95f);
-        }
-
+        setColor(SkeletonColors::jointColor(joint, colorState));
         const QVector3D jointPosition = shiftedPosition(joint, originOffset);
         glVertex3f(jointPosition.x(), jointPosition.y(), jointPosition.z());
     }
@@ -84,15 +78,15 @@ void SkeletonRenderer::drawRootAxes(QOpenGLFunctions*, const QVector3D& rootPosi
 
     glLineWidth(3.0f);
     glBegin(GL_LINES);
-    setColor(1.0f, 0.20f, 0.20f);
+    setColor(QColor::fromRgbF(1.0f, 0.20f, 0.20f));
     glVertex3f(p.x(), p.y(), p.z());
     glVertex3f(p.x() + length, p.y(), p.z());
 
-    setColor(0.25f, 0.85f, 0.25f);
+    setColor(QColor::fromRgbF(0.25f, 0.85f, 0.25f));
     glVertex3f(p.x(), p.y(), p.z());
     glVertex3f(p.x(), p.y() + length, p.z());
 
-    setColor(0.25f, 0.45f, 1.0f);
+    setColor(QColor::fromRgbF(0.25f, 0.45f, 1.0f));
     glVertex3f(p.x(), p.y(), p.z());
     glVertex3f(p.x(), p.y(), p.z() + length);
     glEnd();

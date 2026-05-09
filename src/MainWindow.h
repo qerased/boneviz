@@ -1,6 +1,7 @@
 #pragma once
 
 #include "SkeletonImporter.h"
+#include "PlanarSkeletonWidget.h"
 #include "SkeletonTreeModel.h"
 #include "SkeletonViewport.h"
 
@@ -26,6 +27,7 @@ private slots:
     void resetCenterJoint();
     void resetView();
     void deleteSelectedJoint();
+    void showPlanarSkeleton();
     void updateSelectedJoint(const QModelIndex& current);
 
 private:
@@ -34,7 +36,9 @@ private:
     bool loadSkeletonFromFile(const QString& path);
     QString defaultSkeletonsDir() const;
     void refreshDefaultSkeletonMenu();
+    void selectJointById(int jointId);
 
+    PlanarSkeletonWidget* m_planarWidget = nullptr;
     SkeletonViewport* m_viewport = nullptr;
     QTableView* m_jointView = nullptr;
     SkeletonTreeModel* m_jointModel = nullptr;

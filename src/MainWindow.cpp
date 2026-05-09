@@ -25,6 +25,10 @@ MainWindow::MainWindow(QWidget* parent)
     m_viewport = new SkeletonViewport(this);
     setCentralWidget(m_viewport);
 
+    m_planarWidget = new PlanarSkeletonWidget(this);
+    m_planarWidget->setWindowFlag(Qt::Window, true);
+    connect(m_planarWidget, &PlanarSkeletonWidget::jointSelected, this, &MainWindow::selectJointById);
+
     m_jointModel = new SkeletonTreeModel(this);
 
     createActions();
@@ -50,6 +54,7 @@ void MainWindow::openSkeleton()
 void MainWindow::setHighlightLeaves(bool enabled)
 {
     m_viewport->setHighlightLeaves(enabled);
+    m_planarWidget->setHighlightLeaves(enabled);
 }
 
 void MainWindow::setShowAxes(bool enabled)
@@ -71,13 +76,11 @@ bool MainWindow::loadSkeletonFromFile(const QString& path)
     m_skeleton = std::make_shared<Skeleton>(std::move(*skeleton));
     m_jointModel->setSkeleton(m_skeleton);
     m_viewport->setSkeleton(m_skeleton);
-    m_viewport->setSelectedJoint(-1);
+    m_planarWidget->setSkeleton(m_skeleton);
     m_viewport->clearCenterJoint();
-    m_selectedJointId = -1;
+    selectJointById(-1);
     m_centerJointId = -1;
-    m_setCenterAction->setEnabled(false);
     m_resetCenterAction->setEnabled(false);
-    m_deleteJointAction->setEnabled(false);
     statusBar()->showMessage(QStringLiteral("Loaded %1 joints from %2")
                                  .arg(m_skeleton->joints.size())
                                  .arg(QFileInfo(path).fileName()),
@@ -135,9 +138,9 @@ void MainWindow::deleteSelectedJoint()
     const int deletedCount = m_skeleton->removeJointSubtree(m_selectedJointId);
 
     m_jointModel->refresh();
+    m_planarWidget->setSkeleton(m_skeleton);
     m_jointView->clearSelection();
-    m_selectedJointId = -1;
-    m_viewport->setSelectedJoint(-1);
+    selectJointById(-1);
 
     if (centerDeleted) {
         m_centerJointId = -1;
@@ -150,17 +153,53 @@ void MainWindow::deleteSelectedJoint()
         m_viewport->resetCamera();
     }
 
-    m_setCenterAction->setEnabled(false);
-    m_deleteJointAction->setEnabled(false);
     statusBar()->showMessage(QStringLiteral("Deleted %1 joint(s)").arg(deletedCount), 3000);
+}
+
+void MainWindow::showPlanarSkeleton()
+{
+    m_planarWidget->show();
+    m_planarWidget->raise();
+    m_planarWidget->activateWindow();
 }
 
 void MainWindow::updateSelectedJoint(const QModelIndex& current)
 {
-    m_selectedJointId = m_jointModel->jointIdAtRow(current.row());
+    selectJointById(m_jointModel->jointIdAtRow(current.row()));
+}
+
+void MainWindow::selectJointById(int jointId)
+{
+    if (!m_skeleton || jointId < 0 || jointId >= static_cast<int>(m_skeleton->joints.size())) {
+        jointId = -1;
+    }
+
+    if (m_selectedJointId == jointId &&
+        (jointId < 0 || !m_jointView || m_jointView->currentIndex().row() == jointId)) {
+        return;
+    }
+
+    m_selectedJointId = jointId;
     m_viewport->setSelectedJoint(m_selectedJointId);
+    m_planarWidget->setSelectedJoint(m_selectedJointId);
     m_setCenterAction->setEnabled(m_selectedJointId >= 0);
     m_deleteJointAction->setEnabled(m_selectedJointId >= 0);
+
+    if (!m_jointView) {
+        return;
+    }
+
+    if (m_selectedJointId < 0) {
+        m_jointView->clearSelection();
+        m_jointView->setCurrentIndex({});
+        return;
+    }
+
+    const QModelIndex index = m_jointModel->index(m_selectedJointId, 0);
+    if (index.isValid() && m_jointView->currentIndex() != index) {
+        m_jointView->setCurrentIndex(index);
+        m_jointView->selectRow(m_selectedJointId);
+    }
 }
 
 QString MainWindow::defaultSkeletonsDir() const
@@ -220,10 +259,15 @@ void MainWindow::createActions()
     connect(m_defaultSkeletonMenu, &QMenu::aboutToShow, this, &MainWindow::refreshDefaultSkeletonMenu);
     refreshDefaultSkeletonMenu();
 
+    auto* viewMenu = menuBar()->addMenu(QStringLiteral("View"));
+    auto* planarAction = viewMenu->addAction(QStringLiteral("Planar Skeleton"));
+    connect(planarAction, &QAction::triggered, this, &MainWindow::showPlanarSkeleton);
+
     auto* toolbar = addToolBar(QStringLiteral("Main"));
     toolbar->setMovable(false);
 
     toolbar->addAction(openAction);
+    toolbar->addAction(planarAction);
 
     m_highlightLeavesAction = toolbar->addAction(QStringLiteral("Highlight Leaves"));
     m_highlightLeavesAction->setCheckable(true);
