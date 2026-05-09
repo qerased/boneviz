@@ -1,0 +1,180 @@
+#include "SkeletonViewport.h"
+
+#include <QMouseEvent>
+#include <QOpenGLFunctions>
+#include <QWheelEvent>
+
+#if defined(Q_OS_MACOS)
+#include <OpenGL/gl.h>
+#else
+#include <GL/gl.h>
+#endif
+
+#include <algorithm>
+#include <cmath>
+
+SkeletonViewport::SkeletonViewport(QWidget* parent)
+    : QOpenGLWidget(parent)
+{
+    setFocusPolicy(Qt::StrongFocus);
+    setMinimumSize(640, 480);
+}
+
+void SkeletonViewport::setSkeleton(std::shared_ptr<Skeleton> skeleton)
+{
+    m_skeleton = std::move(skeleton);
+    resetCamera();
+    update();
+}
+
+void SkeletonViewport::setHighlightLeaves(bool enabled)
+{
+    m_highlightLeaves = enabled;
+    update();
+}
+
+void SkeletonViewport::setShowAxes(bool enabled)
+{
+    m_showAxes = enabled;
+    update();
+}
+
+void SkeletonViewport::setSelectedJoint(int jointId)
+{
+    m_selectedJointId = jointId;
+    update();
+}
+
+void SkeletonViewport::setCenterJoint(int jointId)
+{
+    if (!m_skeleton || jointId < 0 || jointId >= static_cast<int>(m_skeleton->joints.size())) {
+        return;
+    }
+
+    m_centerJointId = jointId;
+    resetCamera();
+}
+
+void SkeletonViewport::clearCenterJoint()
+{
+    m_centerJointId = -1;
+    resetCamera();
+}
+
+void SkeletonViewport::resetCamera()
+{
+    const float radius = m_skeleton && !m_skeleton->empty() ? m_skeleton->radius() : 1.0f;
+    m_target = m_skeleton && !m_skeleton->empty() ? centeredSkeletonCenter() : QVector3D();
+    m_pan = {};
+    m_distance = std::max(radius * 2.8f, 1.0f);
+    m_yaw = 35.0f;
+    m_pitch = -20.0f;
+    update();
+}
+
+void SkeletonViewport::initializeGL()
+{
+    glClearColor(0.07f, 0.08f, 0.09f, 1.0f);
+    glEnable(GL_DEPTH_TEST);
+}
+
+void SkeletonViewport::resizeGL(int width, int height)
+{
+    glViewport(0, 0, width, height);
+}
+
+void SkeletonViewport::paintGL()
+{
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    if (!m_skeleton || m_skeleton->empty()) {
+        return;
+    }
+
+    m_renderer.render(context()->functions(),
+                      *m_skeleton,
+                      projectionMatrix(),
+                      viewMatrix(),
+                      m_highlightLeaves,
+                      m_selectedJointId,
+                      m_showAxes,
+                      originOffset());
+}
+
+void SkeletonViewport::mousePressEvent(QMouseEvent* event)
+{
+    m_lastMousePos = event->pos();
+}
+
+void SkeletonViewport::mouseMoveEvent(QMouseEvent* event)
+{
+    const QPoint delta = event->pos() - m_lastMousePos;
+    m_lastMousePos = event->pos();
+
+    if (event->buttons() & Qt::LeftButton) {
+        m_yaw += static_cast<float>(delta.x()) * -0.35f;
+        m_pitch = std::clamp(m_pitch + static_cast<float>(delta.y()) * 0.35f, -89.0f, 89.0f);
+        update();
+    } else if (event->buttons() & (Qt::RightButton | Qt::MiddleButton)) {
+        const float panScale = m_distance * 0.0018f;
+        const QVector3D eye = cameraPosition();
+        const QVector3D forward = (m_target + m_pan - eye).normalized();
+        const QVector3D right = QVector3D::crossProduct(forward, QVector3D(0.0f, 1.0f, 0.0f)).normalized();
+        const QVector3D up = QVector3D::crossProduct(right, forward).normalized();
+        m_pan += (-right * static_cast<float>(delta.x()) + up * static_cast<float>(delta.y())) * panScale;
+        update();
+    }
+}
+
+void SkeletonViewport::wheelEvent(QWheelEvent* event)
+{
+    const float steps = static_cast<float>(event->angleDelta().y()) / 120.0f;
+    m_distance *= std::pow(0.85f, steps);
+    m_distance = std::clamp(m_distance, 0.05f, 100000.0f);
+    update();
+}
+
+QMatrix4x4 SkeletonViewport::viewMatrix() const
+{
+    QMatrix4x4 view;
+    view.lookAt(cameraPosition(), m_target + m_pan, QVector3D(0.0f, 1.0f, 0.0f));
+    return view;
+}
+
+QMatrix4x4 SkeletonViewport::projectionMatrix() const
+{
+    QMatrix4x4 projection;
+    const float aspect = height() > 0 ? static_cast<float>(width()) / static_cast<float>(height()) : 1.0f;
+    projection.perspective(45.0f, aspect, 0.01f, std::max(m_distance * 20.0f, 100.0f));
+    return projection;
+}
+
+QVector3D SkeletonViewport::cameraPosition() const
+{
+    constexpr float pi = 3.14159265358979323846f;
+    const float yaw = m_yaw * pi / 180.0f;
+    const float pitch = m_pitch * pi / 180.0f;
+
+    const QVector3D direction(std::cos(pitch) * std::sin(yaw),
+                              std::sin(pitch),
+                              std::cos(pitch) * std::cos(yaw));
+    return m_target + m_pan + direction * m_distance;
+}
+
+QVector3D SkeletonViewport::originOffset() const
+{
+    if (!m_skeleton || m_centerJointId < 0 || m_centerJointId >= static_cast<int>(m_skeleton->joints.size())) {
+        return {};
+    }
+
+    return m_skeleton->joints[static_cast<size_t>(m_centerJointId)].globalPosition;
+}
+
+QVector3D SkeletonViewport::centeredSkeletonCenter() const
+{
+    if (!m_skeleton || m_skeleton->empty()) {
+        return {};
+    }
+
+    return m_skeleton->center() - originOffset();
+}

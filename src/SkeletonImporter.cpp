@@ -1,0 +1,99 @@
+#include "SkeletonImporter.h"
+
+#include <assimp/Importer.hpp>
+#include <assimp/postprocess.h>
+#include <assimp/scene.h>
+
+#include <QMatrix4x4>
+
+namespace {
+QMatrix4x4 toQtMatrix(const aiMatrix4x4& m)
+{
+    return QMatrix4x4(m.a1, m.a2, m.a3, m.a4,
+                      m.b1, m.b2, m.b3, m.b4,
+                      m.c1, m.c2, m.c3, m.c4,
+                      m.d1, m.d2, m.d3, m.d4);
+}
+
+QQuaternion rotationFromMatrix(const QMatrix4x4& matrix)
+{
+    QVector3D x(matrix(0, 0), matrix(1, 0), matrix(2, 0));
+    QVector3D y(matrix(0, 1), matrix(1, 1), matrix(2, 1));
+    QVector3D z(matrix(0, 2), matrix(1, 2), matrix(2, 2));
+
+    if (!qFuzzyIsNull(x.length())) {
+        x.normalize();
+    }
+    if (!qFuzzyIsNull(y.length())) {
+        y.normalize();
+    }
+    if (!qFuzzyIsNull(z.length())) {
+        z.normalize();
+    }
+
+    QMatrix3x3 normal;
+    normal(0, 0) = x.x();
+    normal(1, 0) = x.y();
+    normal(2, 0) = x.z();
+    normal(0, 1) = y.x();
+    normal(1, 1) = y.y();
+    normal(2, 1) = y.z();
+    normal(0, 2) = z.x();
+    normal(1, 2) = z.y();
+    normal(2, 2) = z.z();
+    return QQuaternion::fromRotationMatrix(normal).normalized();
+}
+}
+
+std::optional<Skeleton> SkeletonImporter::loadFromFile(const QString& path)
+{
+    m_lastError.clear();
+
+    Assimp::Importer importer;
+    const aiScene* scene = importer.ReadFile(path.toStdString(),
+                                             aiProcess_ValidateDataStructure |
+                                                 aiProcess_LimitBoneWeights);
+
+    if (!scene || !scene->mRootNode) {
+        m_lastError = QString::fromUtf8(importer.GetErrorString());
+        if (m_lastError.isEmpty()) {
+            m_lastError = QStringLiteral("Assimp could not read this file.");
+        }
+        return std::nullopt;
+    }
+
+    Skeleton skeleton;
+    importNode(scene->mRootNode, -1, skeleton);
+
+    if (skeleton.joints.empty()) {
+        m_lastError = QStringLiteral("The file did not contain a node hierarchy.");
+        return std::nullopt;
+    }
+
+    skeleton.computeGlobalTransforms();
+    skeleton.computeLeafFlags();
+    return skeleton;
+}
+
+QString SkeletonImporter::lastError() const
+{
+    return m_lastError;
+}
+
+void SkeletonImporter::importNode(const aiNode* node, int parentId, Skeleton& skeleton)
+{
+    const int id = static_cast<int>(skeleton.joints.size());
+    const QMatrix4x4 transform = toQtMatrix(node->mTransformation);
+
+    Joint joint;
+    joint.id = id;
+    joint.name = node->mName.length > 0 ? node->mName.C_Str() : std::string("Joint ") + std::to_string(id);
+    joint.parentId = parentId;
+    joint.localPosition = QVector3D(transform(0, 3), transform(1, 3), transform(2, 3));
+    joint.localRotation = rotationFromMatrix(transform);
+    skeleton.joints.push_back(joint);
+
+    for (unsigned int i = 0; i < node->mNumChildren; ++i) {
+        importNode(node->mChildren[i], id, skeleton);
+    }
+}

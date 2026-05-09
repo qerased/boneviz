@@ -1,0 +1,41 @@
+cmake_minimum_required(VERSION 3.20)
+
+project(BoneViz VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+set(CMAKE_AUTOMOC ON)
+
+find_package(Qt6 REQUIRED COMPONENTS Widgets OpenGLWidgets OpenGL)
+find_package(assimp REQUIRED)
+
+add_executable(boneviz
+    src/main.cpp
+    src/MainWindow.h
+    src/MainWindow.cpp
+    src/Skeleton.h
+    src/Skeleton.cpp
+    src/SkeletonImporter.h
+    src/SkeletonImporter.cpp
+    src/SkeletonViewport.h
+    src/SkeletonViewport.cpp
+    src/SkeletonRenderer.h
+    src/SkeletonRenderer.cpp
+    src/SkeletonTreeModel.h
+    src/SkeletonTreeModel.cpp
+)
+
+target_link_libraries(boneviz PRIVATE
+    Qt6::Widgets
+    Qt6::OpenGLWidgets
+    Qt6::OpenGL
+    assimp::assimp
+)
+
+if(MSVC)
+    target_compile_options(boneviz PRIVATE /W4)
+else()
+    target_compile_options(boneviz PRIVATE -Wall -Wextra -Wpedantic)
+endif()

@@ -1,0 +1,26 @@
+#pragma once
+
+#include "Skeleton.h"
+
+#include <QAbstractTableModel>
+
+#include <memory>
+
+class SkeletonTreeModel : public QAbstractTableModel {
+    Q_OBJECT
+
+public:
+    explicit SkeletonTreeModel(QObject* parent = nullptr);
+
+    void setSkeleton(std::shared_ptr<Skeleton> skeleton);
+    void refresh();
+    int jointIdAtRow(int row) const;
+
+    int rowCount(const QModelIndex& parent = QModelIndex()) const override;
+    int columnCount(const QModelIndex& parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
+    QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override;
+
+private:
+    std::shared_ptr<Skeleton> m_skeleton;
+};
