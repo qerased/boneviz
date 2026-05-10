@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Skeleton.h"
+#include "SkeletonLabeling.h"
 
 #include <QPointF>
 #include <QWidget>
@@ -17,6 +18,7 @@ public:
     void setSkeleton(std::shared_ptr<Skeleton> skeleton);
     void setHighlightLeaves(bool enabled);
     void setSelectedJoint(int jointId);
+    void setLabeling(std::shared_ptr<const SkeletonLabeling> labeling);
 
 signals:
     void jointSelected(int jointId);
@@ -39,4 +41,5 @@ private:
     std::vector<bool> m_hasPosition;
     bool m_highlightLeaves = false;
     int m_selectedJointId = -1;
+    std::shared_ptr<const SkeletonLabeling> m_labeling;
 };

@@ -30,6 +30,7 @@ void SkeletonRenderer::render(QOpenGLFunctions*,
                               const QMatrix4x4& view,
                               bool highlightLeaves,
                               int selectedJointId,
+                              std::shared_ptr<const SkeletonLabeling> labeling,
                               bool showAxes,
                               const QVector3D& originOffset)
 {
@@ -42,7 +43,7 @@ void SkeletonRenderer::render(QOpenGLFunctions*,
 
     glLineWidth(2.0f);
     glBegin(GL_LINES);
-    const SkeletonColorState colorState { highlightLeaves, selectedJointId };
+    const SkeletonColorState colorState { highlightLeaves, selectedJointId, std::move(labeling) };
     for (const auto& joint : skeleton.joints) {
         if (joint.parentId < 0 || joint.parentId >= static_cast<int>(skeleton.joints.size())) {
             continue;

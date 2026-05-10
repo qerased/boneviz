@@ -14,6 +14,13 @@ void SkeletonTreeModel::setSkeleton(std::shared_ptr<Skeleton> skeleton)
     endResetModel();
 }
 
+void SkeletonTreeModel::setLabeling(std::shared_ptr<const SkeletonLabeling> labeling)
+{
+    beginResetModel();
+    m_labeling = std::move(labeling);
+    endResetModel();
+}
+
 void SkeletonTreeModel::refresh()
 {
     beginResetModel();
@@ -40,7 +47,7 @@ int SkeletonTreeModel::rowCount(const QModelIndex& parent) const
 
 int SkeletonTreeModel::columnCount(const QModelIndex& parent) const
 {
-    return parent.isValid() ? 0 : 3;
+    return parent.isValid() ? 0 : 4;
 }
 
 QVariant SkeletonTreeModel::data(const QModelIndex& index, int role) const
@@ -57,6 +64,8 @@ QVariant SkeletonTreeModel::data(const QModelIndex& index, int role) const
         return joint.id;
     case 2:
         return joint.parentId;
+    case 3:
+        return m_labeling ? boneCategoryName(m_labeling->categoryForJoint(joint.id)) : QStringLiteral("Unknown");
     default:
         return {};
     }
@@ -75,6 +84,8 @@ QVariant SkeletonTreeModel::headerData(int section, Qt::Orientation orientation,
         return QStringLiteral("ID");
     case 2:
         return QStringLiteral("Parent");
+    case 3:
+        return QStringLiteral("Category");
     default:
         return {};
     }

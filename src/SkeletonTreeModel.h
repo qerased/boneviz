@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Skeleton.h"
+#include "SkeletonLabeling.h"
 
 #include <QAbstractTableModel>
 
@@ -13,6 +14,7 @@ public:
     explicit SkeletonTreeModel(QObject* parent = nullptr);
 
     void setSkeleton(std::shared_ptr<Skeleton> skeleton);
+    void setLabeling(std::shared_ptr<const SkeletonLabeling> labeling);
     void refresh();
     int jointIdAtRow(int row) const;
 
@@ -23,4 +25,5 @@ public:
 
 private:
     std::shared_ptr<Skeleton> m_skeleton;
+    std::shared_ptr<const SkeletonLabeling> m_labeling;
 };

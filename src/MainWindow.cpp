@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 
 #include <QAction>
+#include <QActionGroup>
 #include <QCoreApplication>
 #include <QDockWidget>
 #include <QDir>
@@ -29,7 +30,11 @@ MainWindow::MainWindow(QWidget* parent)
     m_planarWidget->setWindowFlag(Qt::Window, true);
     connect(m_planarWidget, &PlanarSkeletonWidget::jointSelected, this, &MainWindow::selectJointById);
 
+    m_legendWidget = new SkeletonLegendWidget(this);
+    m_legendWidget->setWindowFlag(Qt::Window, true);
+
     m_jointModel = new SkeletonTreeModel(this);
+    m_labelingAlgorithms = SkeletonLabelingRegistry::createAlgorithms();
 
     createActions();
     createDock();
@@ -55,6 +60,7 @@ void MainWindow::setHighlightLeaves(bool enabled)
 {
     m_viewport->setHighlightLeaves(enabled);
     m_planarWidget->setHighlightLeaves(enabled);
+    m_legendWidget->setHighlightLeaves(enabled);
 }
 
 void MainWindow::setShowAxes(bool enabled)
@@ -77,6 +83,7 @@ bool MainWindow::loadSkeletonFromFile(const QString& path)
     m_jointModel->setSkeleton(m_skeleton);
     m_viewport->setSkeleton(m_skeleton);
     m_planarWidget->setSkeleton(m_skeleton);
+    updateLabeling();
     m_viewport->clearCenterJoint();
     selectJointById(-1);
     m_centerJointId = -1;
@@ -139,6 +146,7 @@ void MainWindow::deleteSelectedJoint()
 
     m_jointModel->refresh();
     m_planarWidget->setSkeleton(m_skeleton);
+    updateLabeling();
     m_jointView->clearSelection();
     selectJointById(-1);
 
@@ -161,6 +169,27 @@ void MainWindow::showPlanarSkeleton()
     m_planarWidget->show();
     m_planarWidget->raise();
     m_planarWidget->activateWindow();
+}
+
+void MainWindow::showColorLegend()
+{
+    m_legendWidget->show();
+    m_legendWidget->raise();
+    m_legendWidget->activateWindow();
+}
+
+void MainWindow::applyLabelingAlgorithm(int algorithmIndex)
+{
+    if (algorithmIndex < 0 || algorithmIndex >= static_cast<int>(m_labelingAlgorithms.size())) {
+        return;
+    }
+
+    m_labelingAlgorithmIndex = algorithmIndex;
+    updateLabeling();
+
+    if (m_skeleton) {
+        statusBar()->showMessage(QStringLiteral("Labeling: %1").arg(m_labelingAlgorithms[static_cast<size_t>(algorithmIndex)]->name()), 3000);
+    }
 }
 
 void MainWindow::updateSelectedJoint(const QModelIndex& current)
@@ -200,6 +229,31 @@ void MainWindow::selectJointById(int jointId)
         m_jointView->setCurrentIndex(index);
         m_jointView->selectRow(m_selectedJointId);
     }
+}
+
+void MainWindow::updateLabeling()
+{
+    if (!m_skeleton ||
+        m_labelingAlgorithmIndex < 0 ||
+        m_labelingAlgorithmIndex >= static_cast<int>(m_labelingAlgorithms.size()) ||
+        m_labelingAlgorithms[static_cast<size_t>(m_labelingAlgorithmIndex)]->id() == QStringLiteral("none")) {
+        m_labeling.reset();
+    } else {
+        m_labeling = std::make_shared<SkeletonLabeling>(
+            m_labelingAlgorithms[static_cast<size_t>(m_labelingAlgorithmIndex)]->label(*m_skeleton));
+    }
+
+    m_jointModel->setLabeling(m_labeling);
+    m_viewport->setLabeling(m_labeling);
+    m_planarWidget->setLabeling(m_labeling);
+    m_legendWidget->setLabelingEnabled(isLabelingEnabled());
+}
+
+bool MainWindow::isLabelingEnabled() const
+{
+    return m_labelingAlgorithmIndex >= 0 &&
+        m_labelingAlgorithmIndex < static_cast<int>(m_labelingAlgorithms.size()) &&
+        m_labelingAlgorithms[static_cast<size_t>(m_labelingAlgorithmIndex)]->id() != QStringLiteral("none");
 }
 
 QString MainWindow::defaultSkeletonsDir() const
@@ -262,12 +316,31 @@ void MainWindow::createActions()
     auto* viewMenu = menuBar()->addMenu(QStringLiteral("View"));
     auto* planarAction = viewMenu->addAction(QStringLiteral("Planar Skeleton"));
     connect(planarAction, &QAction::triggered, this, &MainWindow::showPlanarSkeleton);
+    auto* legendAction = viewMenu->addAction(QStringLiteral("Color Legend"));
+    connect(legendAction, &QAction::triggered, this, &MainWindow::showColorLegend);
+
+    auto* labelingMenu = menuBar()->addMenu(QStringLiteral("Labeling"));
+    m_labelingActionGroup = new QActionGroup(this);
+    m_labelingActionGroup->setExclusive(true);
+    for (int i = 0; i < static_cast<int>(m_labelingAlgorithms.size()); ++i) {
+        auto* action = labelingMenu->addAction(m_labelingAlgorithms[static_cast<size_t>(i)]->name());
+        action->setCheckable(true);
+        action->setData(i);
+        if (i == m_labelingAlgorithmIndex) {
+            action->setChecked(true);
+        }
+        m_labelingActionGroup->addAction(action);
+    }
+    connect(m_labelingActionGroup, &QActionGroup::triggered, this, [this](QAction* action) {
+        applyLabelingAlgorithm(action->data().toInt());
+    });
 
     auto* toolbar = addToolBar(QStringLiteral("Main"));
     toolbar->setMovable(false);
 
     toolbar->addAction(openAction);
     toolbar->addAction(planarAction);
+    toolbar->addAction(legendAction);
 
     m_highlightLeavesAction = toolbar->addAction(QStringLiteral("Highlight Leaves"));
     m_highlightLeavesAction->setCheckable(true);

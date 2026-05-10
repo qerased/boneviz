@@ -47,6 +47,12 @@ void PlanarSkeletonWidget::setSelectedJoint(int jointId)
     update();
 }
 
+void PlanarSkeletonWidget::setLabeling(std::shared_ptr<const SkeletonLabeling> labeling)
+{
+    m_labeling = std::move(labeling);
+    update();
+}
+
 void PlanarSkeletonWidget::paintEvent(QPaintEvent*)
 {
     QPainter painter(this);
@@ -64,7 +70,7 @@ void PlanarSkeletonWidget::paintEvent(QPaintEvent*)
     const double availableHeight = std::max(1.0, static_cast<double>(height()) - margin * 2.0);
     const double scale = std::min(availableWidth / std::max(bounds.width(), 0.001),
                                   availableHeight / std::max(bounds.height(), 0.001));
-    const SkeletonColorState colorState { m_highlightLeaves, m_selectedJointId };
+    const SkeletonColorState colorState { m_highlightLeaves, m_selectedJointId, m_labeling };
 
     painter.setPen(QPen(QColor(120, 128, 136), 2.0));
     for (const auto& joint : m_skeleton->joints) {

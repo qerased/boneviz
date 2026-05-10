@@ -23,6 +23,10 @@ add_executable(boneviz
     src/SkeletonColors.cpp
     src/SkeletonImporter.h
     src/SkeletonImporter.cpp
+    src/SkeletonLabeling.h
+    src/SkeletonLabeling.cpp
+    src/SkeletonLegendWidget.h
+    src/SkeletonLegendWidget.cpp
     src/SkeletonViewport.h
     src/SkeletonViewport.cpp
     src/SkeletonRenderer.h

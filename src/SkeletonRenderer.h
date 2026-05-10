@@ -1,8 +1,11 @@
 #pragma once
 
 #include "Skeleton.h"
+#include "SkeletonLabeling.h"
 
 #include <QMatrix4x4>
+
+#include <memory>
 
 class QOpenGLFunctions;
 
@@ -14,6 +17,7 @@ public:
                 const QMatrix4x4& view,
                 bool highlightLeaves,
                 int selectedJointId,
+                std::shared_ptr<const SkeletonLabeling> labeling,
                 bool showAxes,
                 const QVector3D& originOffset);
 

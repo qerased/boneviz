@@ -45,6 +45,12 @@ void SkeletonViewport::setSelectedJoint(int jointId)
     update();
 }
 
+void SkeletonViewport::setLabeling(std::shared_ptr<const SkeletonLabeling> labeling)
+{
+    m_labeling = std::move(labeling);
+    update();
+}
+
 void SkeletonViewport::setCenterJoint(int jointId)
 {
     if (!m_skeleton || jointId < 0 || jointId >= static_cast<int>(m_skeleton->joints.size())) {
@@ -97,6 +103,7 @@ void SkeletonViewport::paintGL()
                       viewMatrix(),
                       m_highlightLeaves,
                       m_selectedJointId,
+                      m_labeling,
                       m_showAxes,
                       originOffset());
 }

@@ -1,6 +1,8 @@
 #pragma once
 
 #include "SkeletonImporter.h"
+#include "SkeletonLabeling.h"
+#include "SkeletonLegendWidget.h"
 #include "PlanarSkeletonWidget.h"
 #include "SkeletonTreeModel.h"
 #include "SkeletonViewport.h"
@@ -8,8 +10,10 @@
 #include <QMainWindow>
 
 #include <memory>
+#include <vector>
 
 class QAction;
+class QActionGroup;
 class QMenu;
 class QTableView;
 
@@ -28,6 +32,8 @@ private slots:
     void resetView();
     void deleteSelectedJoint();
     void showPlanarSkeleton();
+    void showColorLegend();
+    void applyLabelingAlgorithm(int algorithmIndex);
     void updateSelectedJoint(const QModelIndex& current);
 
 private:
@@ -37,12 +43,16 @@ private:
     QString defaultSkeletonsDir() const;
     void refreshDefaultSkeletonMenu();
     void selectJointById(int jointId);
+    void updateLabeling();
+    bool isLabelingEnabled() const;
 
+    SkeletonLegendWidget* m_legendWidget = nullptr;
     PlanarSkeletonWidget* m_planarWidget = nullptr;
     SkeletonViewport* m_viewport = nullptr;
     QTableView* m_jointView = nullptr;
     SkeletonTreeModel* m_jointModel = nullptr;
     QMenu* m_defaultSkeletonMenu = nullptr;
+    QActionGroup* m_labelingActionGroup = nullptr;
     QAction* m_highlightLeavesAction = nullptr;
     QAction* m_showAxesAction = nullptr;
     QAction* m_setCenterAction = nullptr;
@@ -50,5 +60,8 @@ private:
     QAction* m_deleteJointAction = nullptr;
     int m_selectedJointId = -1;
     int m_centerJointId = -1;
+    int m_labelingAlgorithmIndex = 0;
     std::shared_ptr<Skeleton> m_skeleton;
+    std::shared_ptr<SkeletonLabeling> m_labeling;
+    std::vector<std::unique_ptr<SkeletonLabelingAlgorithm>> m_labelingAlgorithms;
 };

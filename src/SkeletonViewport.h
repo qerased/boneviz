@@ -17,6 +17,7 @@ public:
     void setHighlightLeaves(bool enabled);
     void setShowAxes(bool enabled);
     void setSelectedJoint(int jointId);
+    void setLabeling(std::shared_ptr<const SkeletonLabeling> labeling);
     void setCenterJoint(int jointId);
     void clearCenterJoint();
     void resetCamera();
@@ -42,6 +43,7 @@ private:
     bool m_showAxes = true;
     int m_selectedJointId = -1;
     int m_centerJointId = -1;
+    std::shared_ptr<const SkeletonLabeling> m_labeling;
     QVector3D m_target;
     QVector3D m_pan;
     float m_distance = 4.0f;
