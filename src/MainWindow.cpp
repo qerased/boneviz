@@ -460,6 +460,12 @@ void MainWindow::updateChains()
             QString::number(motionFeatures.endpointPathLength, 'f', 3),
             QString::number(motionFeatures.meanEndpointVelocity, 'f', 3),
             QString::number(motionFeatures.angularRangeDegrees, 'f', 1),
+            QString::number(motionFeatures.contactRatio, 'f', 2),
+            QString::number(motionFeatures.contactDurationSeconds, 'f', 3),
+            QString::number(motionFeatures.contactSegments),
+            motionFeatures.firstContactPhase >= 0.0f
+                ? QString::number(motionFeatures.firstContactPhase, 'f', 2)
+                : QStringLiteral("-"),
             QString::number(chain.subtreeSize),
             QString::number(chain.distanceToRoot),
             QStringLiteral("(%1, %2, %3)")
@@ -634,7 +640,7 @@ void MainWindow::createDock()
     chainsDock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea | Qt::BottomDockWidgetArea);
 
     m_chainView = new QTableWidget(chainsDock);
-    m_chainView->setColumnCount(22);
+    m_chainView->setColumnCount(26);
     m_chainView->setHorizontalHeaderLabels({
         QStringLiteral("ID"),
         QStringLiteral("Joints"),
@@ -655,6 +661,10 @@ void MainWindow::createDock()
         QStringLiteral("End Path"),
         QStringLiteral("Mean Vel"),
         QStringLiteral("Angular"),
+        QStringLiteral("Contact"),
+        QStringLiteral("Contact Dur"),
+        QStringLiteral("Contact Segs"),
+        QStringLiteral("Contact Phase"),
         QStringLiteral("Subtree"),
         QStringLiteral("Root Dist"),
         QStringLiteral("Direction"),

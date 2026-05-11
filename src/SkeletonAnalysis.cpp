@@ -7,6 +7,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <numeric>
 #include <utility>
 
 namespace {
@@ -788,6 +789,18 @@ std::vector<ChainMotionFeatures> SkeletonAnalysis::computeChainMotionFeatures(co
         return features;
     }
 
+    std::vector<float> heights;
+    heights.reserve(motion.frames.size() * motion.frames.front().globalJointPositions.size());
+    for (const auto& frame : motion.frames) {
+        for (const auto& position : frame.globalJointPositions) {
+            heights.push_back(position.y());
+        }
+    }
+    std::sort(heights.begin(), heights.end());
+    const float groundHeight = heights.empty()
+        ? 0.0f
+        : heights[std::min(static_cast<size_t>(heights.size() * 0.05f), heights.size() - 1)];
+
     for (const auto& chain : chains) {
         ChainMotionFeatures chainFeatures;
         chainFeatures.chainId = chain.id;
@@ -808,6 +821,8 @@ std::vector<ChainMotionFeatures> SkeletonAnalysis::computeChainMotionFeatures(co
         const QVector3D firstDirectionNormalized = firstDirection.length() > 0.0f ? firstDirection.normalized() : QVector3D();
 
         QVector3D previousEndpoint = firstEndpoint;
+        QVector3D previousGlobalEndpoint = motion.frames.front().globalJointPositions[endIndex];
+        bool previousContact = false;
         for (size_t frameIndex = 0; frameIndex < motion.frames.size(); ++frameIndex) {
             const auto& frame = motion.frames[frameIndex];
             if (endIndex >= frame.rootRelativeJointPositions.size() || startIndex >= frame.rootRelativeJointPositions.size()) {
@@ -820,6 +835,31 @@ std::vector<ChainMotionFeatures> SkeletonAnalysis::computeChainMotionFeatures(co
                 chainFeatures.endpointPathLength += (endpoint - previousEndpoint).length();
             }
             previousEndpoint = endpoint;
+
+            if (chain.isTerminal && endIndex < frame.globalJointPositions.size()) {
+                const QVector3D globalEndpoint = frame.globalJointPositions[endIndex];
+                float worldSpeed = 0.0f;
+                if (frameIndex > 0) {
+                    const double dt = std::max(frame.timeSeconds - motion.frames[frameIndex - 1].timeSeconds, 0.000001);
+                    worldSpeed = (globalEndpoint - previousGlobalEndpoint).length() / static_cast<float>(dt);
+                }
+
+                const float heightAboveGround = globalEndpoint.y() - groundHeight;
+                const float heightEpsilon = std::max(chain.length * 0.10f, 0.001f);
+                const float velocityEpsilon = std::max(chain.length * 2.0f, 0.001f);
+                const bool contact = heightAboveGround <= heightEpsilon && worldSpeed <= velocityEpsilon;
+                if (contact) {
+                    chainFeatures.contactRatio += 1.0f;
+                    if (!previousContact) {
+                        ++chainFeatures.contactSegments;
+                        if (chainFeatures.firstContactPhase < 0.0f && motion.durationSeconds > 0.0) {
+                            chainFeatures.firstContactPhase = static_cast<float>(frame.timeSeconds / motion.durationSeconds);
+                        }
+                    }
+                }
+                previousContact = contact;
+                previousGlobalEndpoint = globalEndpoint;
+            }
 
             const QVector3D direction = frame.rootRelativeJointPositions[endIndex] -
                 frame.rootRelativeJointPositions[startIndex];
@@ -834,6 +874,10 @@ std::vector<ChainMotionFeatures> SkeletonAnalysis::computeChainMotionFeatures(co
         chainFeatures.meanEndpointVelocity = motion.durationSeconds > 0.0
             ? chainFeatures.endpointPathLength / static_cast<float>(motion.durationSeconds)
             : 0.0f;
+        if (chain.isTerminal) {
+            chainFeatures.contactRatio /= static_cast<float>(motion.frames.size());
+            chainFeatures.contactDurationSeconds = chainFeatures.contactRatio * static_cast<float>(motion.durationSeconds);
+        }
         features.push_back(chainFeatures);
     }
 

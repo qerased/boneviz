@@ -111,6 +111,10 @@ struct ChainMotionFeatures {
     float endpointPathLength = 0.0f;
     float meanEndpointVelocity = 0.0f;
     float angularRangeDegrees = 0.0f;
+    float contactRatio = 0.0f;
+    float contactDurationSeconds = 0.0f;
+    int contactSegments = 0;
+    float firstContactPhase = -1.0f;
 };
 
 const char* skeletonSideName(SkeletonSide side);
