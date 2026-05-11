@@ -1,5 +1,6 @@
 #pragma once
 
+#include "labeling/SkeletonLabeling.h"
 #include "SkeletonRenderer.h"
 
 #include <QOpenGLWidget>

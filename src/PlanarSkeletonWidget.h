@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Skeleton.h"
-#include "SkeletonLabeling.h"
+#include "labeling/SkeletonLabeling.h"
 
 #include <QPointF>
 #include <QWidget>

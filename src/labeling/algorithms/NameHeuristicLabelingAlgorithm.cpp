@@ -1,4 +1,4 @@
-#include "SkeletonLabeling.h"
+#include "NameHeuristicLabelingAlgorithm.h"
 
 #include <QStringList>
 
@@ -52,58 +52,6 @@ BoneCategory categoryFromName(const Joint& joint)
 }
 }
 
-BoneCategory SkeletonLabeling::categoryForJoint(int jointId) const
-{
-    if (jointId < 0 || jointId >= static_cast<int>(categories.size())) {
-        return BoneCategory::Unknown;
-    }
-    return categories[static_cast<size_t>(jointId)];
-}
-
-QString boneCategoryName(BoneCategory category)
-{
-    switch (category) {
-    case BoneCategory::Root:
-        return QStringLiteral("Root");
-    case BoneCategory::Spine:
-        return QStringLiteral("Spine");
-    case BoneCategory::Head:
-        return QStringLiteral("Head");
-    case BoneCategory::Arm:
-        return QStringLiteral("Arm");
-    case BoneCategory::Hand:
-        return QStringLiteral("Hand");
-    case BoneCategory::Leg:
-        return QStringLiteral("Leg");
-    case BoneCategory::Foot:
-        return QStringLiteral("Foot");
-    case BoneCategory::Wing:
-        return QStringLiteral("Wing");
-    case BoneCategory::Hair:
-        return QStringLiteral("Hair");
-    case BoneCategory::Tail:
-        return QStringLiteral("Tail");
-    case BoneCategory::Unknown:
-    default:
-        return QStringLiteral("Unknown");
-    }
-}
-
-QString NoopLabelingAlgorithm::id() const
-{
-    return QStringLiteral("none");
-}
-
-QString NoopLabelingAlgorithm::name() const
-{
-    return QStringLiteral("No Labeling");
-}
-
-SkeletonLabeling NoopLabelingAlgorithm::label(const Skeleton& skeleton) const
-{
-    return { std::vector<BoneCategory>(skeleton.joints.size(), BoneCategory::Unknown) };
-}
-
 QString NameHeuristicLabelingAlgorithm::id() const
 {
     return QStringLiteral("name-heuristic");
@@ -122,12 +70,4 @@ SkeletonLabeling NameHeuristicLabelingAlgorithm::label(const Skeleton& skeleton)
         labeling.categories.push_back(categoryFromName(joint));
     }
     return labeling;
-}
-
-std::vector<std::unique_ptr<SkeletonLabelingAlgorithm>> SkeletonLabelingRegistry::createAlgorithms()
-{
-    std::vector<std::unique_ptr<SkeletonLabelingAlgorithm>> algorithms;
-    algorithms.push_back(std::make_unique<NoopLabelingAlgorithm>());
-    algorithms.push_back(std::make_unique<NameHeuristicLabelingAlgorithm>());
-    return algorithms;
 }

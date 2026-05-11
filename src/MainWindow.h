@@ -1,7 +1,9 @@
 #pragma once
 
 #include "SkeletonImporter.h"
-#include "SkeletonLabeling.h"
+#include "labeling/SkeletonLabeling.h"
+#include "labeling/SkeletonLabelingAlgorithm.h"
+#include "labeling/SkeletonLabelingRegistry.h"
 #include "SkeletonLegendWidget.h"
 #include "PlanarSkeletonWidget.h"
 #include "SkeletonTreeModel.h"

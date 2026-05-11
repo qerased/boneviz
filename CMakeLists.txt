@@ -23,8 +23,19 @@ add_executable(boneviz
     src/SkeletonColors.cpp
     src/SkeletonImporter.h
     src/SkeletonImporter.cpp
-    src/SkeletonLabeling.h
-    src/SkeletonLabeling.cpp
+    src/labeling/SkeletonLabeling.h
+    src/labeling/SkeletonLabeling.cpp
+    src/labeling/SkeletonLabelingAlgorithm.h
+    src/labeling/SkeletonLabelingRegistry.h
+    src/labeling/SkeletonLabelingRegistry.cpp
+    src/labeling/algorithms/NameHeuristicLabelingAlgorithm.h
+    src/labeling/algorithms/NameHeuristicLabelingAlgorithm.cpp
+    src/labeling/algorithms/NoopLabelingAlgorithm.h
+    src/labeling/algorithms/NoopLabelingAlgorithm.cpp
+    src/labeling/algorithms/SpatialHeuristicLabelingAlgorithm.h
+    src/labeling/algorithms/SpatialHeuristicLabelingAlgorithm.cpp
+    src/labeling/algorithms/TopologyHeuristicLabelingAlgorithm.h
+    src/labeling/algorithms/TopologyHeuristicLabelingAlgorithm.cpp
     src/SkeletonLegendWidget.h
     src/SkeletonLegendWidget.cpp
     src/SkeletonViewport.h

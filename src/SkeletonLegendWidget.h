@@ -1,6 +1,6 @@
 #pragma once
 
-#include "SkeletonLabeling.h"
+#include "labeling/SkeletonLabeling.h"
 
 #include <QWidget>
 
