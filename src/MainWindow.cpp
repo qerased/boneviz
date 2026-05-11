@@ -15,6 +15,7 @@
 #include <QMessageBox>
 #include <QStatusBar>
 #include <QTableView>
+#include <QTimer>
 #include <QToolBar>
 
 #include <algorithm>
@@ -32,6 +33,10 @@ MainWindow::MainWindow(QWidget* parent)
 
     m_legendWidget = new SkeletonLegendWidget(this);
     m_legendWidget->setWindowFlag(Qt::Window, true);
+
+    m_animationTimer = new QTimer(this);
+    m_animationTimer->setInterval(33);
+    connect(m_animationTimer, &QTimer::timeout, this, &MainWindow::advanceAnimation);
 
     m_jointModel = new SkeletonTreeModel(this);
     m_labelingAlgorithms = SkeletonLabelingRegistry::createAlgorithms();
@@ -79,7 +84,12 @@ bool MainWindow::loadSkeletonFromFile(const QString& path)
         return false;
     }
 
+    if (m_animationTimer->isActive()) {
+        m_animationTimer->stop();
+    }
+    m_animationTimeOffset = 0.0;
     m_skeleton = std::make_shared<Skeleton>(std::move(*skeleton));
+    m_animationIndex = 0;
     m_jointModel->setSkeleton(m_skeleton);
     m_viewport->setSkeleton(m_skeleton);
     m_planarWidget->setSkeleton(m_skeleton);
@@ -88,6 +98,7 @@ bool MainWindow::loadSkeletonFromFile(const QString& path)
     selectJointById(-1);
     m_centerJointId = -1;
     m_resetCenterAction->setEnabled(false);
+    updateAnimationActions();
     statusBar()->showMessage(QStringLiteral("Loaded %1 joints from %2")
                                  .arg(m_skeleton->joints.size())
                                  .arg(QFileInfo(path).fileName()),
@@ -147,6 +158,7 @@ void MainWindow::deleteSelectedJoint()
     m_jointModel->refresh();
     m_planarWidget->setSkeleton(m_skeleton);
     updateLabeling();
+    updateAnimationActions();
     m_jointView->clearSelection();
     selectJointById(-1);
 
@@ -190,6 +202,51 @@ void MainWindow::applyLabelingAlgorithm(int algorithmIndex)
     if (m_skeleton) {
         statusBar()->showMessage(QStringLiteral("Labeling: %1").arg(m_labelingAlgorithms[static_cast<size_t>(algorithmIndex)]->name()), 3000);
     }
+}
+
+void MainWindow::playAnimation()
+{
+    if (!m_skeleton || !m_skeleton->hasAnimations()) {
+        return;
+    }
+
+    if (!m_animationTimer->isActive()) {
+        m_animationClock.restart();
+        m_animationTimer->start();
+    }
+    updateAnimationActions();
+}
+
+void MainWindow::stopAnimation()
+{
+    if (m_animationTimer && m_animationTimer->isActive()) {
+        m_animationTimer->stop();
+    }
+    m_animationTimeOffset = 0.0;
+    if (m_skeleton) {
+        m_skeleton->resetPose();
+        m_viewport->update();
+        m_planarWidget->refreshLayout();
+        updateLabeling();
+    }
+    updateAnimationActions();
+}
+
+void MainWindow::advanceAnimation()
+{
+    if (!m_skeleton || !m_skeleton->hasAnimations()) {
+        stopAnimation();
+        return;
+    }
+
+    const double elapsedSeconds = static_cast<double>(m_animationClock.elapsed()) / 1000.0;
+    const double time = m_animationTimeOffset + elapsedSeconds;
+    m_skeleton->applyAnimation(m_animationIndex, time);
+    m_viewport->update();
+    if (m_planarWidget->isVisible()) {
+        m_planarWidget->refreshLayout();
+    }
+    updateLabeling();
 }
 
 void MainWindow::updateSelectedJoint(const QModelIndex& current)
@@ -254,6 +311,17 @@ bool MainWindow::isLabelingEnabled() const
     return m_labelingAlgorithmIndex >= 0 &&
         m_labelingAlgorithmIndex < static_cast<int>(m_labelingAlgorithms.size()) &&
         m_labelingAlgorithms[static_cast<size_t>(m_labelingAlgorithmIndex)]->id() != QStringLiteral("none");
+}
+
+void MainWindow::updateAnimationActions()
+{
+    const bool hasAnimation = m_skeleton && m_skeleton->hasAnimations();
+    if (m_playAnimationAction) {
+        m_playAnimationAction->setEnabled(hasAnimation && !m_animationTimer->isActive());
+    }
+    if (m_stopAnimationAction) {
+        m_stopAnimationAction->setEnabled(hasAnimation && m_animationTimer->isActive());
+    }
 }
 
 QString MainWindow::defaultSkeletonsDir() const
@@ -363,6 +431,14 @@ void MainWindow::createActions()
     m_deleteJointAction->setShortcut(QKeySequence::Delete);
     m_deleteJointAction->setEnabled(false);
     connect(m_deleteJointAction, &QAction::triggered, this, &MainWindow::deleteSelectedJoint);
+
+    m_playAnimationAction = toolbar->addAction(QStringLiteral("Play Animation"));
+    m_playAnimationAction->setEnabled(false);
+    connect(m_playAnimationAction, &QAction::triggered, this, &MainWindow::playAnimation);
+
+    m_stopAnimationAction = toolbar->addAction(QStringLiteral("Stop Animation"));
+    m_stopAnimationAction->setEnabled(false);
+    connect(m_stopAnimationAction, &QAction::triggered, this, &MainWindow::stopAnimation);
 
     auto* resetAction = toolbar->addAction(QStringLiteral("Reset View"));
     connect(resetAction, &QAction::triggered, this, &MainWindow::resetView);

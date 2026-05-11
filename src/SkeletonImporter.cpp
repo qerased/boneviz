@@ -6,6 +6,8 @@
 
 #include <QMatrix4x4>
 
+#include <unordered_map>
+
 namespace {
 QMatrix4x4 toQtMatrix(const aiMatrix4x4& m)
 {
@@ -43,6 +45,16 @@ QQuaternion rotationFromMatrix(const QMatrix4x4& matrix)
     normal(2, 2) = z.z();
     return QQuaternion::fromRotationMatrix(normal).normalized();
 }
+
+QVector3D toQtVector(const aiVector3D& v)
+{
+    return QVector3D(v.x, v.y, v.z);
+}
+
+QQuaternion toQtQuaternion(const aiQuaternion& q)
+{
+    return QQuaternion(q.w, q.x, q.y, q.z).normalized();
+}
 }
 
 std::optional<Skeleton> SkeletonImporter::loadFromFile(const QString& path)
@@ -70,6 +82,7 @@ std::optional<Skeleton> SkeletonImporter::loadFromFile(const QString& path)
         return std::nullopt;
     }
 
+    importAnimations(scene, skeleton);
     skeleton.computeGlobalTransforms();
     skeleton.computeLeafFlags();
     return skeleton;
@@ -89,11 +102,79 @@ void SkeletonImporter::importNode(const aiNode* node, int parentId, Skeleton& sk
     joint.id = id;
     joint.name = node->mName.length > 0 ? node->mName.C_Str() : std::string("Joint ") + std::to_string(id);
     joint.parentId = parentId;
-    joint.localPosition = QVector3D(transform(0, 3), transform(1, 3), transform(2, 3));
-    joint.localRotation = rotationFromMatrix(transform);
+    joint.restLocalPosition = QVector3D(transform(0, 3), transform(1, 3), transform(2, 3));
+    joint.restLocalRotation = rotationFromMatrix(transform);
+    joint.localPosition = joint.restLocalPosition;
+    joint.localRotation = joint.restLocalRotation;
     skeleton.joints.push_back(joint);
 
     for (unsigned int i = 0; i < node->mNumChildren; ++i) {
         importNode(node->mChildren[i], id, skeleton);
+    }
+}
+
+void SkeletonImporter::importAnimations(const aiScene* scene, Skeleton& skeleton)
+{
+    if (!scene || scene->mNumAnimations == 0) {
+        return;
+    }
+
+    std::unordered_map<std::string, int> jointIdByName;
+    jointIdByName.reserve(skeleton.joints.size());
+    for (const auto& joint : skeleton.joints) {
+        jointIdByName[joint.name] = joint.id;
+    }
+
+    skeleton.animations.clear();
+    skeleton.animations.reserve(scene->mNumAnimations);
+
+    for (unsigned int animationIndex = 0; animationIndex < scene->mNumAnimations; ++animationIndex) {
+        const aiAnimation* source = scene->mAnimations[animationIndex];
+        if (!source) {
+            continue;
+        }
+
+        SkeletonAnimation animation;
+        animation.name = source->mName.length > 0
+            ? source->mName.C_Str()
+            : std::string("Animation ") + std::to_string(animationIndex + 1);
+        animation.duration = source->mDuration;
+        animation.ticksPerSecond = source->mTicksPerSecond > 0.0 ? source->mTicksPerSecond : 25.0;
+        animation.channels.reserve(source->mNumChannels);
+
+        for (unsigned int channelIndex = 0; channelIndex < source->mNumChannels; ++channelIndex) {
+            const aiNodeAnim* sourceChannel = source->mChannels[channelIndex];
+            if (!sourceChannel) {
+                continue;
+            }
+
+            const auto jointIt = jointIdByName.find(sourceChannel->mNodeName.C_Str());
+            if (jointIt == jointIdByName.end()) {
+                continue;
+            }
+
+            JointAnimationChannel channel;
+            channel.jointId = jointIt->second;
+            channel.positions.reserve(sourceChannel->mNumPositionKeys);
+            channel.rotations.reserve(sourceChannel->mNumRotationKeys);
+
+            for (unsigned int keyIndex = 0; keyIndex < sourceChannel->mNumPositionKeys; ++keyIndex) {
+                const auto& key = sourceChannel->mPositionKeys[keyIndex];
+                channel.positions.push_back({ key.mTime, toQtVector(key.mValue) });
+            }
+
+            for (unsigned int keyIndex = 0; keyIndex < sourceChannel->mNumRotationKeys; ++keyIndex) {
+                const auto& key = sourceChannel->mRotationKeys[keyIndex];
+                channel.rotations.push_back({ key.mTime, toQtQuaternion(key.mValue) });
+            }
+
+            if (!channel.positions.empty() || !channel.rotations.empty()) {
+                animation.channels.push_back(std::move(channel));
+            }
+        }
+
+        if (!animation.channels.empty()) {
+            skeleton.animations.push_back(std::move(animation));
+        }
     }
 }

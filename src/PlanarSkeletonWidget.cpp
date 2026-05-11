@@ -53,6 +53,12 @@ void PlanarSkeletonWidget::setLabeling(std::shared_ptr<const SkeletonLabeling> l
     update();
 }
 
+void PlanarSkeletonWidget::refreshLayout()
+{
+    rebuildLayout();
+    update();
+}
+
 void PlanarSkeletonWidget::paintEvent(QPaintEvent*)
 {
     QPainter painter(this);

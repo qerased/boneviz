@@ -10,6 +10,7 @@
 #include "SkeletonViewport.h"
 
 #include <QMainWindow>
+#include <QElapsedTimer>
 
 #include <memory>
 #include <vector>
@@ -18,6 +19,7 @@ class QAction;
 class QActionGroup;
 class QMenu;
 class QTableView;
+class QTimer;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -36,6 +38,9 @@ private slots:
     void showPlanarSkeleton();
     void showColorLegend();
     void applyLabelingAlgorithm(int algorithmIndex);
+    void playAnimation();
+    void stopAnimation();
+    void advanceAnimation();
     void updateSelectedJoint(const QModelIndex& current);
 
 private:
@@ -47,10 +52,12 @@ private:
     void selectJointById(int jointId);
     void updateLabeling();
     bool isLabelingEnabled() const;
+    void updateAnimationActions();
 
     SkeletonLegendWidget* m_legendWidget = nullptr;
     PlanarSkeletonWidget* m_planarWidget = nullptr;
     SkeletonViewport* m_viewport = nullptr;
+    QTimer* m_animationTimer = nullptr;
     QTableView* m_jointView = nullptr;
     SkeletonTreeModel* m_jointModel = nullptr;
     QMenu* m_defaultSkeletonMenu = nullptr;
@@ -60,9 +67,14 @@ private:
     QAction* m_setCenterAction = nullptr;
     QAction* m_resetCenterAction = nullptr;
     QAction* m_deleteJointAction = nullptr;
+    QAction* m_playAnimationAction = nullptr;
+    QAction* m_stopAnimationAction = nullptr;
     int m_selectedJointId = -1;
     int m_centerJointId = -1;
     int m_labelingAlgorithmIndex = 0;
+    size_t m_animationIndex = 0;
+    double m_animationTimeOffset = 0.0;
+    QElapsedTimer m_animationClock;
     std::shared_ptr<Skeleton> m_skeleton;
     std::shared_ptr<SkeletonLabeling> m_labeling;
     std::vector<std::unique_ptr<SkeletonLabelingAlgorithm>> m_labelingAlgorithms;

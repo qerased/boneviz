@@ -19,6 +19,7 @@ public:
     void setHighlightLeaves(bool enabled);
     void setSelectedJoint(int jointId);
     void setLabeling(std::shared_ptr<const SkeletonLabeling> labeling);
+    void refreshLayout();
 
 signals:
     void jointSelected(int jointId);

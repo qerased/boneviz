@@ -16,9 +16,12 @@ void SkeletonTreeModel::setSkeleton(std::shared_ptr<Skeleton> skeleton)
 
 void SkeletonTreeModel::setLabeling(std::shared_ptr<const SkeletonLabeling> labeling)
 {
-    beginResetModel();
     m_labeling = std::move(labeling);
-    endResetModel();
+    if (m_skeleton && !m_skeleton->joints.empty()) {
+        emit dataChanged(index(0, 3),
+                         index(static_cast<int>(m_skeleton->joints.size()) - 1, 3),
+                         { Qt::DisplayRole });
+    }
 }
 
 void SkeletonTreeModel::refresh()
