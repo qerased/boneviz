@@ -36,6 +36,20 @@ enum class ChainMotionRole {
     Unknown,
 };
 
+enum class ChainFinalRole {
+    Centerline,
+    SupportLimb,
+    Manipulator,
+    Propulsor,
+    BalanceTail,
+    SensorHead,
+    PassiveSecondary,
+    ControlHelper,
+    TerminalEffector,
+    Accessory,
+    Unknown,
+};
+
 struct ChainStaticRoleScores {
     float centerline = 0.0f;
     float appendage = 0.0f;
@@ -55,6 +69,20 @@ struct ChainMotionRoleScores {
     float sensorHead = 0.0f;
     float passiveSecondary = 0.0f;
     float controlHelper = 0.0f;
+    float unknown = 1.0f;
+};
+
+struct ChainFinalRoleScores {
+    float centerline = 0.0f;
+    float supportLimb = 0.0f;
+    float manipulator = 0.0f;
+    float propulsor = 0.0f;
+    float balanceTail = 0.0f;
+    float sensorHead = 0.0f;
+    float passiveSecondary = 0.0f;
+    float controlHelper = 0.0f;
+    float terminalEffector = 0.0f;
+    float accessory = 0.0f;
     float unknown = 1.0f;
 };
 
@@ -142,11 +170,19 @@ struct ChainMotionFeatures {
     ChainMotionRole motionSecondRole = ChainMotionRole::Unknown;
     float motionConfidence = 0.0f;
     float motionSecondConfidence = 0.0f;
+    ChainFinalRoleScores finalRoleScores;
+    ChainFinalRole finalTopRole = ChainFinalRole::Unknown;
+    ChainFinalRole finalSecondRole = ChainFinalRole::Unknown;
+    float finalConfidence = 0.0f;
+    float finalSecondConfidence = 0.0f;
+    float finalTopGap = 0.0f;
+    float evidenceConflict = 0.0f;
 };
 
 const char* skeletonSideName(SkeletonSide side);
 const char* chainStaticRoleName(ChainStaticRole role);
 const char* chainMotionRoleName(ChainMotionRole role);
+const char* chainFinalRoleName(ChainFinalRole role);
 
 class SkeletonAnalysis {
 public:

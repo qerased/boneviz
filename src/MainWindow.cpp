@@ -52,6 +52,22 @@ QString motionRoleProbabilitiesText(const ChainMotionRoleScores& scores)
         .arg(scores.controlHelper, 0, 'f', 2)
         .arg(scores.unknown, 0, 'f', 2);
 }
+
+QString finalRoleProbabilitiesText(const ChainFinalRoleScores& scores)
+{
+    return QStringLiteral("centerline=%1 support=%2 manipulator=%3 propulsor=%4 tail=%5 sensor=%6 passive=%7 helper=%8 terminal=%9 accessory=%10 unknown=%11")
+        .arg(scores.centerline, 0, 'f', 2)
+        .arg(scores.supportLimb, 0, 'f', 2)
+        .arg(scores.manipulator, 0, 'f', 2)
+        .arg(scores.propulsor, 0, 'f', 2)
+        .arg(scores.balanceTail, 0, 'f', 2)
+        .arg(scores.sensorHead, 0, 'f', 2)
+        .arg(scores.passiveSecondary, 0, 'f', 2)
+        .arg(scores.controlHelper, 0, 'f', 2)
+        .arg(scores.terminalEffector, 0, 'f', 2)
+        .arg(scores.accessory, 0, 'f', 2)
+        .arg(scores.unknown, 0, 'f', 2);
+}
 }
 
 MainWindow::MainWindow(QWidget* parent)
@@ -484,6 +500,13 @@ void MainWindow::updateChains()
             QString::fromLatin1(chainMotionRoleName(motionFeatures.motionSecondRole)),
             QString::number(motionFeatures.motionSecondConfidence, 'f', 2),
             motionRoleProbabilitiesText(motionFeatures.motionRoleScores),
+            QString::fromLatin1(chainFinalRoleName(motionFeatures.finalTopRole)),
+            QString::number(motionFeatures.finalConfidence, 'f', 2),
+            QString::fromLatin1(chainFinalRoleName(motionFeatures.finalSecondRole)),
+            QString::number(motionFeatures.finalSecondConfidence, 'f', 2),
+            QString::number(motionFeatures.finalTopGap, 'f', 2),
+            QString::number(motionFeatures.evidenceConflict, 'f', 2),
+            finalRoleProbabilitiesText(motionFeatures.finalRoleScores),
             QString::number(chain.subtreeSize),
             QString::number(chain.distanceToRoot),
             QStringLiteral("(%1, %2, %3)")
@@ -658,7 +681,7 @@ void MainWindow::createDock()
     chainsDock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea | Qt::BottomDockWidgetArea);
 
     m_chainView = new QTableWidget(chainsDock);
-    m_chainView->setColumnCount(31);
+    m_chainView->setColumnCount(38);
     m_chainView->setHorizontalHeaderLabels({
         QStringLiteral("ID"),
         QStringLiteral("Joints"),
@@ -688,6 +711,13 @@ void MainWindow::createDock()
         QStringLiteral("Motion 2nd"),
         QStringLiteral("Motion 2 Conf"),
         QStringLiteral("Motion Probs"),
+        QStringLiteral("Final Role"),
+        QStringLiteral("Final Conf"),
+        QStringLiteral("Final 2nd"),
+        QStringLiteral("Final 2 Conf"),
+        QStringLiteral("Final Gap"),
+        QStringLiteral("Conflict"),
+        QStringLiteral("Final Probs"),
         QStringLiteral("Subtree"),
         QStringLiteral("Root Dist"),
         QStringLiteral("Direction"),
