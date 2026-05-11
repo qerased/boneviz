@@ -55,6 +55,32 @@ QQuaternion toQtQuaternion(const aiQuaternion& q)
 {
     return QQuaternion(q.w, q.x, q.y, q.z).normalized();
 }
+
+std::string nodeName(const aiNode* node)
+{
+    return node && node->mName.length > 0 ? node->mName.C_Str() : std::string();
+}
+
+bool isAssimpFbxHelperName(const std::string& name)
+{
+    return name.find("_$AssimpFbx$_") != std::string::npos ||
+        name.find("$AssimpFbx$") != std::string::npos;
+}
+
+bool shouldImportAsJoint(const aiNode* node)
+{
+    const std::string name = nodeName(node);
+    if (name.empty()) {
+        return false;
+    }
+    if (name == "RootNode") {
+        return false;
+    }
+    if (isAssimpFbxHelperName(name)) {
+        return false;
+    }
+    return true;
+}
 }
 
 std::optional<Skeleton> SkeletonImporter::loadFromFile(const QString& path)
@@ -75,7 +101,9 @@ std::optional<Skeleton> SkeletonImporter::loadFromFile(const QString& path)
     }
 
     Skeleton skeleton;
-    importNode(scene->mRootNode, -1, skeleton);
+    QMatrix4x4 identity;
+    identity.setToIdentity();
+    importNode(scene->mRootNode, -1, skeleton, identity);
 
     if (skeleton.joints.empty()) {
         m_lastError = QStringLiteral("The file did not contain a node hierarchy.");
@@ -93,23 +121,33 @@ QString SkeletonImporter::lastError() const
     return m_lastError;
 }
 
-void SkeletonImporter::importNode(const aiNode* node, int parentId, Skeleton& skeleton)
+void SkeletonImporter::importNode(const aiNode* node, int parentId, Skeleton& skeleton, const QMatrix4x4& inheritedTransform)
 {
-    const int id = static_cast<int>(skeleton.joints.size());
-    const QMatrix4x4 transform = toQtMatrix(node->mTransformation);
+    const QMatrix4x4 localTransform = inheritedTransform * toQtMatrix(node->mTransformation);
+    int childParentId = parentId;
+    QMatrix4x4 childInheritedTransform;
+    childInheritedTransform.setToIdentity();
 
-    Joint joint;
-    joint.id = id;
-    joint.name = node->mName.length > 0 ? node->mName.C_Str() : std::string("Joint ") + std::to_string(id);
-    joint.parentId = parentId;
-    joint.restLocalPosition = QVector3D(transform(0, 3), transform(1, 3), transform(2, 3));
-    joint.restLocalRotation = rotationFromMatrix(transform);
-    joint.localPosition = joint.restLocalPosition;
-    joint.localRotation = joint.restLocalRotation;
-    skeleton.joints.push_back(joint);
+    if (shouldImportAsJoint(node)) {
+        const int id = static_cast<int>(skeleton.joints.size());
+
+        Joint joint;
+        joint.id = id;
+        joint.name = nodeName(node);
+        joint.parentId = parentId;
+        joint.restLocalPosition = QVector3D(localTransform(0, 3), localTransform(1, 3), localTransform(2, 3));
+        joint.restLocalRotation = rotationFromMatrix(localTransform);
+        joint.localPosition = joint.restLocalPosition;
+        joint.localRotation = joint.restLocalRotation;
+        skeleton.joints.push_back(joint);
+
+        childParentId = id;
+    } else {
+        childInheritedTransform = localTransform;
+    }
 
     for (unsigned int i = 0; i < node->mNumChildren; ++i) {
-        importNode(node->mChildren[i], id, skeleton);
+        importNode(node->mChildren[i], childParentId, skeleton, childInheritedTransform);
     }
 }
 
