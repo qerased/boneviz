@@ -2,6 +2,7 @@
 
 #include "Skeleton.h"
 
+#include <QQuaternion>
 #include <QVector3D>
 
 #include <vector>
@@ -85,6 +86,25 @@ struct SkeletonAnalysisResult {
     SkeletonSymmetryResult symmetry;
 };
 
+struct SkeletonMotionFrame {
+    double timeSeconds = 0.0;
+    std::vector<QVector3D> globalJointPositions;
+    std::vector<QQuaternion> globalJointRotations;
+    std::vector<QVector3D> rootRelativeJointPositions;
+    std::vector<QVector3D> jointVelocities;
+    std::vector<QVector3D> jointAccelerations;
+};
+
+struct SkeletonMotionAnalysis {
+    bool hasAnimation = false;
+    size_t animationIndex = 0;
+    int sampleCount = 0;
+    double durationSeconds = 0.0;
+    float rootDisplacement = 0.0f;
+    float maxRootRelativeDisplacement = 0.0f;
+    std::vector<SkeletonMotionFrame> frames;
+};
+
 const char* skeletonSideName(SkeletonSide side);
 const char* chainStaticRoleName(ChainStaticRole role);
 
@@ -95,4 +115,5 @@ public:
     static std::vector<SkeletonAnalysisBone> buildBones(const Skeleton& skeleton);
     static std::vector<SkeletonAnalysisChain> decomposeChains(const Skeleton& skeleton);
     static SkeletonSymmetryResult estimateSymmetry(const Skeleton& skeleton, const std::vector<SkeletonAnalysisChain>& chains);
+    static SkeletonMotionAnalysis sampleMotion(const Skeleton& skeleton, size_t animationIndex, int sampleCount = 60);
 };

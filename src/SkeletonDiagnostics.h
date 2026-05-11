@@ -24,6 +24,11 @@ struct SkeletonDiagnosticsReport {
     float symmetryPlaneOffset = 0.0f;
     float symmetryMirrorError = 0.0f;
     float symmetryConfidence = 0.0f;
+    bool hasMotionSamples = false;
+    int motionSampleCount = 0;
+    double motionDurationSeconds = 0.0;
+    float motionRootDisplacement = 0.0f;
+    float motionMaxRootRelativeDisplacement = 0.0f;
     std::vector<int> rootJointIds;
     QStringList warnings;
     QStringList animationSummaries;

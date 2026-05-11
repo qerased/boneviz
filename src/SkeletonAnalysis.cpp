@@ -683,3 +683,94 @@ SkeletonSymmetryResult SkeletonAnalysis::estimateSymmetry(const Skeleton& skelet
 
     return result;
 }
+
+SkeletonMotionAnalysis SkeletonAnalysis::sampleMotion(const Skeleton& skeleton, size_t animationIndex, int sampleCount)
+{
+    SkeletonMotionAnalysis analysis;
+    analysis.animationIndex = animationIndex;
+
+    if (animationIndex >= skeleton.animations.size()) {
+        return analysis;
+    }
+
+    analysis.durationSeconds = skeleton.animationDurationSeconds(animationIndex);
+    if (analysis.durationSeconds <= 0.0 || skeleton.joints.empty()) {
+        return analysis;
+    }
+
+    analysis.hasAnimation = true;
+    analysis.sampleCount = std::max(sampleCount, 2);
+    analysis.frames.reserve(static_cast<size_t>(analysis.sampleCount));
+
+    Skeleton sampledSkeleton = skeleton;
+    for (int frameIndex = 0; frameIndex < analysis.sampleCount; ++frameIndex) {
+        const double t = analysis.sampleCount > 1
+            ? analysis.durationSeconds * static_cast<double>(frameIndex) / static_cast<double>(analysis.sampleCount - 1)
+            : 0.0;
+        sampledSkeleton.applyAnimation(animationIndex, t);
+
+        SkeletonMotionFrame frame;
+        frame.timeSeconds = t;
+        frame.globalJointPositions.reserve(sampledSkeleton.joints.size());
+        frame.globalJointRotations.reserve(sampledSkeleton.joints.size());
+        frame.rootRelativeJointPositions.reserve(sampledSkeleton.joints.size());
+
+        const auto& root = sampledSkeleton.joints.front();
+        const QVector3D rootPosition = root.globalPosition;
+        const QQuaternion inverseRootRotation = root.globalRotation.conjugated().normalized();
+
+        for (const auto& joint : sampledSkeleton.joints) {
+            frame.globalJointPositions.push_back(joint.globalPosition);
+            frame.globalJointRotations.push_back(joint.globalRotation);
+            frame.rootRelativeJointPositions.push_back(inverseRootRotation.rotatedVector(joint.globalPosition - rootPosition));
+        }
+
+        analysis.frames.push_back(std::move(frame));
+    }
+
+    if (analysis.frames.size() >= 2) {
+        analysis.rootDisplacement = (analysis.frames.back().globalJointPositions.front() -
+                                     analysis.frames.front().globalJointPositions.front()).length();
+    }
+
+    for (auto& frame : analysis.frames) {
+        frame.jointVelocities.assign(skeleton.joints.size(), {});
+        frame.jointAccelerations.assign(skeleton.joints.size(), {});
+    }
+
+    for (size_t frameIndex = 1; frameIndex < analysis.frames.size(); ++frameIndex) {
+        const double dt = std::max(analysis.frames[frameIndex].timeSeconds -
+                                       analysis.frames[frameIndex - 1].timeSeconds,
+                                   0.000001);
+        for (size_t jointIndex = 0; jointIndex < skeleton.joints.size(); ++jointIndex) {
+            analysis.frames[frameIndex].jointVelocities[jointIndex] =
+                (analysis.frames[frameIndex].rootRelativeJointPositions[jointIndex] -
+                 analysis.frames[frameIndex - 1].rootRelativeJointPositions[jointIndex]) / static_cast<float>(dt);
+        }
+    }
+
+    for (size_t frameIndex = 2; frameIndex < analysis.frames.size(); ++frameIndex) {
+        const double dt = std::max(analysis.frames[frameIndex].timeSeconds -
+                                       analysis.frames[frameIndex - 1].timeSeconds,
+                                   0.000001);
+        for (size_t jointIndex = 0; jointIndex < skeleton.joints.size(); ++jointIndex) {
+            analysis.frames[frameIndex].jointAccelerations[jointIndex] =
+                (analysis.frames[frameIndex].jointVelocities[jointIndex] -
+                 analysis.frames[frameIndex - 1].jointVelocities[jointIndex]) / static_cast<float>(dt);
+        }
+    }
+
+    if (!analysis.frames.empty()) {
+        const auto& firstFrame = analysis.frames.front();
+        for (const auto& frame : analysis.frames) {
+            for (size_t jointIndex = 0; jointIndex < skeleton.joints.size(); ++jointIndex) {
+                analysis.maxRootRelativeDisplacement = std::max(
+                    analysis.maxRootRelativeDisplacement,
+                    (frame.rootRelativeJointPositions[jointIndex] -
+                     firstFrame.rootRelativeJointPositions[jointIndex]).length());
+            }
+        }
+    }
+
+    return analysis;
+}

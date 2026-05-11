@@ -60,6 +60,18 @@ QString SkeletonDiagnosticsReport::toText() const
     lines << QStringLiteral("  Mirror error: %1").arg(symmetryMirrorError, 0, 'f', 4);
     lines << QStringLiteral("  Confidence: %1").arg(symmetryConfidence, 0, 'f', 3);
 
+    lines << QString();
+    lines << QStringLiteral("Motion Sampling");
+    if (hasMotionSamples) {
+        lines << QStringLiteral("  Animation index: 0");
+        lines << QStringLiteral("  Samples: %1").arg(motionSampleCount);
+        lines << QStringLiteral("  Duration: %1s").arg(motionDurationSeconds, 0, 'f', 3);
+        lines << QStringLiteral("  Root displacement: %1").arg(motionRootDisplacement, 0, 'f', 3);
+        lines << QStringLiteral("  Max root-relative displacement: %1").arg(motionMaxRootRelativeDisplacement, 0, 'f', 3);
+    } else {
+        lines << QStringLiteral("  None");
+    }
+
     if (!animationSummaries.empty()) {
         lines << QString();
         lines << QStringLiteral("Animations");
@@ -95,6 +107,12 @@ SkeletonDiagnosticsReport SkeletonDiagnostics::analyze(const Skeleton& skeleton)
     report.symmetryPlaneOffset = symmetry.planeOffset;
     report.symmetryMirrorError = symmetry.mirrorError;
     report.symmetryConfidence = symmetry.confidence;
+    const SkeletonMotionAnalysis motion = SkeletonAnalysis::sampleMotion(skeleton, 0, 60);
+    report.hasMotionSamples = motion.hasAnimation;
+    report.motionSampleCount = motion.sampleCount;
+    report.motionDurationSeconds = motion.durationSeconds;
+    report.motionRootDisplacement = motion.rootDisplacement;
+    report.motionMaxRootRelativeDisplacement = motion.maxRootRelativeDisplacement;
 
     if (skeleton.joints.empty()) {
         report.warnings << QStringLiteral("Skeleton has no joints.");
