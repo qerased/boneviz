@@ -1,6 +1,7 @@
 #include "SkeletonDiagnostics.h"
 
 #include "SkeletonAnalysis.h"
+#include "SkeletonAnalysisConfig.h"
 
 #include <QStringList>
 
@@ -107,7 +108,10 @@ SkeletonDiagnosticsReport SkeletonDiagnostics::analyze(const Skeleton& skeleton)
     report.symmetryPlaneOffset = symmetry.planeOffset;
     report.symmetryMirrorError = symmetry.mirrorError;
     report.symmetryConfidence = symmetry.confidence;
-    const SkeletonMotionAnalysis motion = SkeletonAnalysis::sampleMotion(skeleton, 0, 60);
+    const SkeletonMotionAnalysis motion = SkeletonAnalysis::sampleMotion(
+        skeleton,
+        0,
+        SkeletonAnalysisConfig::defaultMotionSampleCount);
     report.hasMotionSamples = motion.hasAnimation;
     report.motionSampleCount = motion.sampleCount;
     report.motionDurationSeconds = motion.durationSeconds;

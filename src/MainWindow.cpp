@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 
 #include "SkeletonDiagnostics.h"
+#include "SkeletonAnalysisConfig.h"
 
 #include <QAction>
 #include <QActionGroup>
@@ -82,6 +83,13 @@ MainWindow::MainWindow(QWidget* parent)
 
     m_legendWidget = new SkeletonLegendWidget(this);
     m_legendWidget->setWindowFlag(Qt::Window, true);
+
+    m_analysisSettingsWidget = new AnalysisSettingsWidget(this);
+    m_analysisSettingsWidget->setWindowFlag(Qt::Window, true);
+    connect(m_analysisSettingsWidget,
+            &AnalysisSettingsWidget::recalculateRequested,
+            this,
+            &MainWindow::recalculateAnalysis);
 
     m_animationTimer = new QTimer(this);
     m_animationTimer->setInterval(33);
@@ -247,6 +255,21 @@ void MainWindow::showColorLegend()
     m_legendWidget->show();
     m_legendWidget->raise();
     m_legendWidget->activateWindow();
+}
+
+void MainWindow::showAnalysisSettings()
+{
+    m_analysisSettingsWidget->show();
+    m_analysisSettingsWidget->raise();
+    m_analysisSettingsWidget->activateWindow();
+}
+
+void MainWindow::recalculateAnalysis()
+{
+    updateChains();
+    updateDiagnostics();
+    updateLabeling();
+    statusBar()->showMessage(QStringLiteral("Analysis recalculated"), 3000);
 }
 
 void MainWindow::applyLabelingAlgorithm(int algorithmIndex)
@@ -427,7 +450,7 @@ void MainWindow::updateChains()
     m_chains = SkeletonAnalysis::decomposeChains(*m_skeleton);
     m_chainMotionFeatures = SkeletonAnalysis::computeChainMotionFeatures(
         m_chains,
-        SkeletonAnalysis::sampleMotion(*m_skeleton, m_animationIndex, 60));
+        SkeletonAnalysis::sampleMotion(*m_skeleton, m_animationIndex, SkeletonAnalysisConfig::defaultMotionSampleCount));
     const auto selectedIt = std::find_if(m_chains.begin(), m_chains.end(), [previousSelectedChainId](const auto& chain) {
         return chain.id == previousSelectedChainId;
     });
@@ -593,6 +616,8 @@ void MainWindow::createActions()
     connect(planarAction, &QAction::triggered, this, &MainWindow::showPlanarSkeleton);
     auto* legendAction = viewMenu->addAction(QStringLiteral("Color Legend"));
     connect(legendAction, &QAction::triggered, this, &MainWindow::showColorLegend);
+    auto* analysisSettingsAction = viewMenu->addAction(QStringLiteral("Analysis Settings"));
+    connect(analysisSettingsAction, &QAction::triggered, this, &MainWindow::showAnalysisSettings);
 
     auto* labelingMenu = menuBar()->addMenu(QStringLiteral("Labeling"));
     m_labelingActionGroup = new QActionGroup(this);
@@ -616,6 +641,7 @@ void MainWindow::createActions()
     toolbar->addAction(openAction);
     toolbar->addAction(planarAction);
     toolbar->addAction(legendAction);
+    toolbar->addAction(analysisSettingsAction);
 
     m_highlightLeavesAction = toolbar->addAction(QStringLiteral("Highlight Leaves"));
     m_highlightLeavesAction->setCheckable(true);

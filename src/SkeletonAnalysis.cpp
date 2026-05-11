@@ -1,5 +1,7 @@
 #include "SkeletonAnalysis.h"
 
+#include "SkeletonAnalysisConfig.h"
+
 #include <QQuaternion>
 
 #include <algorithm>
@@ -739,7 +741,7 @@ std::vector<SkeletonAnalysisChain> SkeletonAnalysis::decomposeChains(const Skele
                                    skeleton.joints[static_cast<size_t>(chain.endJointId)].children.empty() ? 0.0f : 1.0f);
         }
 
-        const float terminalPenalty = chain.isTerminal ? 0.70f : 1.0f;
+        const float terminalPenalty = chain.isTerminal ? SkeletonAnalysisConfig::centerlineTerminalPenalty : 1.0f;
         chain.centerlineScore = terminalPenalty *
             (0.50f * subtreeScore +
              0.25f * lengthScore +
@@ -749,8 +751,8 @@ std::vector<SkeletonAnalysisChain> SkeletonAnalysis::decomposeChains(const Skele
     }
 
     for (auto& chain : chains) {
-        chain.isCenterlineCandidate = maxCenterlineScore >= 0.25f &&
-            chain.centerlineScore >= maxCenterlineScore * 0.70f;
+        chain.isCenterlineCandidate = maxCenterlineScore >= SkeletonAnalysisConfig::centerlineMinScore &&
+            chain.centerlineScore >= maxCenterlineScore * SkeletonAnalysisConfig::centerlineCandidateRatio;
     }
 
     const SkeletonSymmetryResult symmetry = estimateSymmetry(skeleton, chains);
@@ -778,7 +780,7 @@ std::vector<SkeletonAnalysisChain> SkeletonAnalysis::decomposeChains(const Skele
 
     int nextPairId = 0;
     for (size_t i = 0; i < chains.size(); ++i) {
-        if (chains[i].pairId >= 0 || symmetry.confidence < 0.35f) {
+        if (chains[i].pairId >= 0 || symmetry.confidence < SkeletonAnalysisConfig::reliableSymmetryConfidence) {
             continue;
         }
 
@@ -807,7 +809,7 @@ std::vector<SkeletonAnalysisChain> SkeletonAnalysis::decomposeChains(const Skele
             }
         }
 
-        if (bestIndex >= 0 && bestScore >= 0.55f) {
+        if (bestIndex >= 0 && bestScore >= SkeletonAnalysisConfig::pairMinConfidence) {
             chains[i].pairId = nextPairId;
             chains[static_cast<size_t>(bestIndex)].pairId = nextPairId;
             chains[i].pairConfidence = bestScore;
@@ -914,8 +916,8 @@ SkeletonSymmetryResult SkeletonAnalysis::estimateSymmetry(const Skeleton& skelet
     result.mirrorError = bestError;
     result.confidence = std::clamp(1.0f - bestError * 4.0f, 0.0f, 1.0f);
 
-    const bool hasReliablePlane = result.confidence >= 0.35f;
-    const float centerEpsilon = diagonal * 0.035f;
+    const bool hasReliablePlane = result.confidence >= SkeletonAnalysisConfig::reliableSymmetryConfidence;
+    const float centerEpsilon = diagonal * SkeletonAnalysisConfig::symmetryCenterEpsilonDiagonalFactor;
     for (const auto& joint : skeleton.joints) {
         if (joint.id < 0 || joint.id >= static_cast<int>(restPositions.size())) {
             continue;
@@ -1062,7 +1064,7 @@ std::vector<ChainMotionFeatures> SkeletonAnalysis::computeChainMotionFeatures(co
     std::sort(heights.begin(), heights.end());
     const float groundHeight = heights.empty()
         ? 0.0f
-        : heights[std::min(static_cast<size_t>(heights.size() * 0.05f), heights.size() - 1)];
+        : heights[std::min(static_cast<size_t>(heights.size() * SkeletonAnalysisConfig::groundHeightPercentile), heights.size() - 1)];
 
     for (const auto& chain : chains) {
         ChainMotionFeatures chainFeatures;
@@ -1108,8 +1110,8 @@ std::vector<ChainMotionFeatures> SkeletonAnalysis::computeChainMotionFeatures(co
                 }
 
                 const float heightAboveGround = globalEndpoint.y() - groundHeight;
-                const float heightEpsilon = std::max(chain.length * 0.10f, 0.001f);
-                const float velocityEpsilon = std::max(chain.length * 2.0f, 0.001f);
+                const float heightEpsilon = std::max(chain.length * SkeletonAnalysisConfig::contactHeightChainLengthFactor, 0.001f);
+                const float velocityEpsilon = std::max(chain.length * SkeletonAnalysisConfig::contactVelocityChainLengthFactor, 0.001f);
                 const bool contact = heightAboveGround <= heightEpsilon && worldSpeed <= velocityEpsilon;
                 if (contact) {
                     chainFeatures.contactRatio += 1.0f;

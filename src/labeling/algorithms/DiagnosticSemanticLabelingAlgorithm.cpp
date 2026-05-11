@@ -1,6 +1,7 @@
 #include "DiagnosticSemanticLabelingAlgorithm.h"
 
 #include "../../SkeletonAnalysis.h"
+#include "../../SkeletonAnalysisConfig.h"
 
 #include <algorithm>
 
@@ -57,10 +58,12 @@ bool shouldProject(const ChainMotionFeatures& features)
     if (features.finalTopRole == ChainFinalRole::Unknown) {
         return false;
     }
-    if (features.evidenceConflict >= 0.45f && features.finalConfidence < 0.35f) {
+    if (features.evidenceConflict >= SkeletonAnalysisConfig::projectionConflictThreshold &&
+        features.finalConfidence < SkeletonAnalysisConfig::projectionConflictConfidenceThreshold) {
         return false;
     }
-    return features.finalConfidence >= 0.16f || features.finalTopGap >= 0.06f;
+    return features.finalConfidence >= SkeletonAnalysisConfig::projectionMinConfidence ||
+        features.finalTopGap >= SkeletonAnalysisConfig::projectionMinTopGap;
 }
 
 bool shouldProjectStatic(const SkeletonAnalysisChain& chain)
@@ -68,7 +71,7 @@ bool shouldProjectStatic(const SkeletonAnalysisChain& chain)
     if (chain.staticTopRole == ChainStaticRole::Unknown) {
         return false;
     }
-    return chain.staticConfidence >= 0.16f;
+    return chain.staticConfidence >= SkeletonAnalysisConfig::staticProjectionMinConfidence;
 }
 
 const ChainMotionFeatures* featuresForChain(const std::vector<ChainMotionFeatures>& features, int chainId)
@@ -101,7 +104,10 @@ SkeletonLabeling DiagnosticSemanticLabelingAlgorithm::label(const Skeleton& skel
     labeling.categories.front() = BoneCategory::Root;
 
     const std::vector<SkeletonAnalysisChain> chains = SkeletonAnalysis::decomposeChains(skeleton);
-    const SkeletonMotionAnalysis motion = SkeletonAnalysis::sampleMotion(skeleton, 0, 60);
+    const SkeletonMotionAnalysis motion = SkeletonAnalysis::sampleMotion(
+        skeleton,
+        0,
+        SkeletonAnalysisConfig::defaultMotionSampleCount);
     const std::vector<ChainMotionFeatures> motionFeatures = SkeletonAnalysis::computeChainMotionFeatures(chains, motion);
 
     for (const auto& chain : chains) {

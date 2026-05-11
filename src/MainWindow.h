@@ -2,6 +2,7 @@
 
 #include "SkeletonImporter.h"
 #include "SkeletonAnalysis.h"
+#include "AnalysisSettingsWidget.h"
 #include "labeling/SkeletonLabeling.h"
 #include "labeling/SkeletonLabelingAlgorithm.h"
 #include "labeling/SkeletonLabelingRegistry.h"
@@ -41,6 +42,8 @@ private slots:
     void deleteSelectedJoint();
     void showPlanarSkeleton();
     void showColorLegend();
+    void showAnalysisSettings();
+    void recalculateAnalysis();
     void applyLabelingAlgorithm(int algorithmIndex);
     void playAnimation();
     void stopAnimation();
@@ -62,6 +65,7 @@ private:
     void updateChains();
 
     SkeletonLegendWidget* m_legendWidget = nullptr;
+    AnalysisSettingsWidget* m_analysisSettingsWidget = nullptr;
     PlanarSkeletonWidget* m_planarWidget = nullptr;
     SkeletonViewport* m_viewport = nullptr;
     QTimer* m_animationTimer = nullptr;

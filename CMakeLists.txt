@@ -13,6 +13,8 @@ find_package(assimp REQUIRED)
 
 add_executable(boneviz
     src/main.cpp
+    src/AnalysisSettingsWidget.h
+    src/AnalysisSettingsWidget.cpp
     src/MainWindow.h
     src/MainWindow.cpp
     src/PlanarSkeletonWidget.h
@@ -21,6 +23,7 @@ add_executable(boneviz
     src/Skeleton.cpp
     src/SkeletonAnalysis.h
     src/SkeletonAnalysis.cpp
+    src/SkeletonAnalysisConfig.h
     src/SkeletonColors.h
     src/SkeletonColors.cpp
     src/SkeletonDiagnostics.h
