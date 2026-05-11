@@ -236,5 +236,46 @@ std::vector<SkeletonAnalysisChain> SkeletonAnalysis::decomposeChains(const Skele
         }
     }
 
+    float maxLength = 0.0f;
+    int maxDistanceToRoot = 0;
+    for (const auto& chain : chains) {
+        maxLength = std::max(maxLength, chain.length);
+        maxDistanceToRoot = std::max(maxDistanceToRoot, chain.distanceToRoot);
+    }
+
+    float maxCenterlineScore = 0.0f;
+    for (auto& chain : chains) {
+        const float subtreeScore = skeleton.joints.empty()
+            ? 0.0f
+            : static_cast<float>(chain.subtreeSize) / static_cast<float>(skeleton.joints.size());
+        const float lengthScore = maxLength > 0.0f ? chain.length / maxLength : 0.0f;
+        const float rootProximityScore = maxDistanceToRoot > 0
+            ? 1.0f - static_cast<float>(chain.distanceToRoot) / static_cast<float>(maxDistanceToRoot)
+            : 1.0f;
+
+        float branchScore = 0.0f;
+        if (chain.startJointId >= 0 && chain.startJointId < static_cast<int>(skeleton.joints.size())) {
+            branchScore = std::max(branchScore,
+                                   skeleton.joints[static_cast<size_t>(chain.startJointId)].children.size() > 1 ? 1.0f : 0.0f);
+        }
+        if (chain.endJointId >= 0 && chain.endJointId < static_cast<int>(skeleton.joints.size())) {
+            branchScore = std::max(branchScore,
+                                   skeleton.joints[static_cast<size_t>(chain.endJointId)].children.empty() ? 0.0f : 1.0f);
+        }
+
+        const float terminalPenalty = chain.isTerminal ? 0.70f : 1.0f;
+        chain.centerlineScore = terminalPenalty *
+            (0.50f * subtreeScore +
+             0.25f * lengthScore +
+             0.20f * rootProximityScore +
+             0.05f * branchScore);
+        maxCenterlineScore = std::max(maxCenterlineScore, chain.centerlineScore);
+    }
+
+    for (auto& chain : chains) {
+        chain.isCenterlineCandidate = maxCenterlineScore >= 0.25f &&
+            chain.centerlineScore >= maxCenterlineScore * 0.70f;
+    }
+
     return chains;
 }

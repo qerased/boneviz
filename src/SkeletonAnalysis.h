@@ -26,6 +26,8 @@ struct SkeletonAnalysisChain {
     bool isTerminal = false;
     int subtreeSize = 0;
     int distanceToRoot = 0;
+    float centerlineScore = 0.0f;
+    bool isCenterlineCandidate = false;
     QVector3D meanDirection;
     QVector3D boundsMin;
     QVector3D boundsMax;
