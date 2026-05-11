@@ -179,6 +179,103 @@ ChainStaticRoleScores normalizedStaticScores(float centerline,
     scores.unknown /= sum;
     return scores;
 }
+
+ChainMotionRole topMotionRole(const ChainMotionRoleScores& scores,
+                              float* confidence,
+                              ChainMotionRole* secondRole,
+                              float* secondConfidence)
+{
+    const std::array<std::pair<ChainMotionRole, float>, 8> values = {
+        std::pair { ChainMotionRole::SupportLimb, scores.supportLimb },
+        std::pair { ChainMotionRole::Manipulator, scores.manipulator },
+        std::pair { ChainMotionRole::Propulsor, scores.propulsor },
+        std::pair { ChainMotionRole::BalanceTail, scores.balanceTail },
+        std::pair { ChainMotionRole::SensorHead, scores.sensorHead },
+        std::pair { ChainMotionRole::PassiveSecondary, scores.passiveSecondary },
+        std::pair { ChainMotionRole::ControlHelper, scores.controlHelper },
+        std::pair { ChainMotionRole::Unknown, scores.unknown },
+    };
+
+    auto best = values[0];
+    auto second = values[1];
+    if (second.second > best.second) {
+        std::swap(best, second);
+    }
+    for (size_t i = 2; i < values.size(); ++i) {
+        const auto& value = values[i];
+        if (value.second > best.second) {
+            second = best;
+            best = value;
+        } else if (value.second > second.second) {
+            second = value;
+        }
+    }
+
+    if (confidence) {
+        *confidence = best.second;
+    }
+    if (secondRole) {
+        *secondRole = second.first;
+    }
+    if (secondConfidence) {
+        *secondConfidence = second.second;
+    }
+    return best.first;
+}
+
+ChainMotionRoleScores normalizedMotionScores(float supportLimb,
+                                             float manipulator,
+                                             float propulsor,
+                                             float balanceTail,
+                                             float sensorHead,
+                                             float passiveSecondary,
+                                             float controlHelper,
+                                             bool hasMotion)
+{
+    ChainMotionRoleScores scores;
+    if (!hasMotion) {
+        return scores;
+    }
+
+    scores.supportLimb = std::max(supportLimb, 0.0f);
+    scores.manipulator = std::max(manipulator, 0.0f);
+    scores.propulsor = std::max(propulsor, 0.0f);
+    scores.balanceTail = std::max(balanceTail, 0.0f);
+    scores.sensorHead = std::max(sensorHead, 0.0f);
+    scores.passiveSecondary = std::max(passiveSecondary, 0.0f);
+    scores.controlHelper = std::max(controlHelper, 0.0f);
+
+    const float bestKnown = std::max({ scores.supportLimb,
+                                       scores.manipulator,
+                                       scores.propulsor,
+                                       scores.balanceTail,
+                                       scores.sensorHead,
+                                       scores.passiveSecondary,
+                                       scores.controlHelper });
+    scores.unknown = std::clamp(0.50f - bestKnown * 0.35f, 0.05f, 0.50f);
+
+    const float sum = scores.supportLimb +
+        scores.manipulator +
+        scores.propulsor +
+        scores.balanceTail +
+        scores.sensorHead +
+        scores.passiveSecondary +
+        scores.controlHelper +
+        scores.unknown;
+    if (sum <= 0.0f) {
+        return scores;
+    }
+
+    scores.supportLimb /= sum;
+    scores.manipulator /= sum;
+    scores.propulsor /= sum;
+    scores.balanceTail /= sum;
+    scores.sensorHead /= sum;
+    scores.passiveSecondary /= sum;
+    scores.controlHelper /= sum;
+    scores.unknown /= sum;
+    return scores;
+}
 }
 
 const char* skeletonSideName(SkeletonSide side)
@@ -214,6 +311,29 @@ const char* chainStaticRoleName(ChainStaticRole role)
     case ChainStaticRole::Accessory:
         return "accessory";
     case ChainStaticRole::Unknown:
+    default:
+        return "unknown";
+    }
+}
+
+const char* chainMotionRoleName(ChainMotionRole role)
+{
+    switch (role) {
+    case ChainMotionRole::SupportLimb:
+        return "support_limb";
+    case ChainMotionRole::Manipulator:
+        return "manipulator";
+    case ChainMotionRole::Propulsor:
+        return "propulsor";
+    case ChainMotionRole::BalanceTail:
+        return "balance_tail";
+    case ChainMotionRole::SensorHead:
+        return "sensor_head";
+    case ChainMotionRole::PassiveSecondary:
+        return "passive_secondary";
+    case ChainMotionRole::ControlHelper:
+        return "control_helper";
+    case ChainMotionRole::Unknown:
     default:
         return "unknown";
     }
@@ -784,7 +904,9 @@ std::vector<ChainMotionFeatures> SkeletonAnalysis::computeChainMotionFeatures(co
 
     if (!motion.hasAnimation || motion.frames.size() < 2) {
         for (const auto& chain : chains) {
-            features.push_back({ chain.id });
+            ChainMotionFeatures chainFeatures;
+            chainFeatures.chainId = chain.id;
+            features.push_back(chainFeatures);
         }
         return features;
     }
@@ -878,6 +1000,65 @@ std::vector<ChainMotionFeatures> SkeletonAnalysis::computeChainMotionFeatures(co
             chainFeatures.contactRatio /= static_cast<float>(motion.frames.size());
             chainFeatures.contactDurationSeconds = chainFeatures.contactRatio * static_cast<float>(motion.durationSeconds);
         }
+
+        const float lengthScale = std::max(chain.length, 0.000001f);
+        const float amplitudeScore = std::clamp(chainFeatures.endpointAmplitude / lengthScale, 0.0f, 1.5f) / 1.5f;
+        const float pathScore = std::clamp(chainFeatures.endpointPathLength / (lengthScale * 3.0f), 0.0f, 1.0f);
+        const float angularScore = std::clamp(chainFeatures.angularRangeDegrees / 90.0f, 0.0f, 1.0f);
+        const float contactScore = std::clamp(chainFeatures.contactRatio, 0.0f, 1.0f);
+        const float noContactScore = 1.0f - contactScore;
+        const float pairedScore = chain.pairId >= 0 ? chain.pairConfidence : 0.0f;
+        const float centerlineScore = chain.isCenterlineCandidate ? chain.centerlineScore : 0.0f;
+        const float appendageStatic = chain.staticRoleScores.appendage;
+        const float terminalScore = chain.isTerminal ? 1.0f : 0.0f;
+
+        const float supportLimb = terminalScore *
+            (0.50f * contactScore +
+             0.20f * pairedScore +
+             0.20f * appendageStatic +
+             0.10f * pathScore);
+        const float manipulator = noContactScore *
+            (0.35f * appendageStatic +
+             0.25f * amplitudeScore +
+             0.20f * angularScore +
+             0.20f * terminalScore);
+        const float propulsor = noContactScore *
+            (0.30f * pairedScore +
+             0.30f * angularScore +
+             0.25f * amplitudeScore +
+             0.15f * pathScore);
+        const float balanceTail = noContactScore * terminalScore *
+            (0.35f * centerlineScore +
+             0.25f * chain.staticRoleScores.tailCandidate +
+             0.20f * amplitudeScore +
+             0.20f * angularScore);
+        const float sensorHead = noContactScore * terminalScore *
+            (0.40f * chain.staticRoleScores.headCandidate +
+             0.20f * centerlineScore +
+             0.20f * angularScore +
+             0.20f * (1.0f - pathScore));
+        const float passiveSecondary = noContactScore *
+            (0.35f * chain.staticRoleScores.accessory +
+             0.25f * amplitudeScore +
+             0.20f * (1.0f - angularScore) +
+             0.20f * terminalScore);
+        const float controlHelper = chain.staticRoleScores.accessory *
+            (0.45f * (1.0f - amplitudeScore) +
+             0.35f * (1.0f - pathScore) +
+             0.20f * noContactScore);
+
+        chainFeatures.motionRoleScores = normalizedMotionScores(supportLimb,
+                                                                 manipulator,
+                                                                 propulsor,
+                                                                 balanceTail,
+                                                                 sensorHead,
+                                                                 passiveSecondary,
+                                                                 controlHelper,
+                                                                 motion.hasAnimation);
+        chainFeatures.motionTopRole = topMotionRole(chainFeatures.motionRoleScores,
+                                                     &chainFeatures.motionConfidence,
+                                                     &chainFeatures.motionSecondRole,
+                                                     &chainFeatures.motionSecondConfidence);
         features.push_back(chainFeatures);
     }
 

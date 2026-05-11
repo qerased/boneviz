@@ -39,6 +39,19 @@ QString staticRoleProbabilitiesText(const ChainStaticRoleScores& scores)
         .arg(scores.accessory, 0, 'f', 2)
         .arg(scores.unknown, 0, 'f', 2);
 }
+
+QString motionRoleProbabilitiesText(const ChainMotionRoleScores& scores)
+{
+    return QStringLiteral("support=%1 manipulator=%2 propulsor=%3 tail=%4 sensor=%5 passive=%6 helper=%7 unknown=%8")
+        .arg(scores.supportLimb, 0, 'f', 2)
+        .arg(scores.manipulator, 0, 'f', 2)
+        .arg(scores.propulsor, 0, 'f', 2)
+        .arg(scores.balanceTail, 0, 'f', 2)
+        .arg(scores.sensorHead, 0, 'f', 2)
+        .arg(scores.passiveSecondary, 0, 'f', 2)
+        .arg(scores.controlHelper, 0, 'f', 2)
+        .arg(scores.unknown, 0, 'f', 2);
+}
 }
 
 MainWindow::MainWindow(QWidget* parent)
@@ -466,6 +479,11 @@ void MainWindow::updateChains()
             motionFeatures.firstContactPhase >= 0.0f
                 ? QString::number(motionFeatures.firstContactPhase, 'f', 2)
                 : QStringLiteral("-"),
+            QString::fromLatin1(chainMotionRoleName(motionFeatures.motionTopRole)),
+            QString::number(motionFeatures.motionConfidence, 'f', 2),
+            QString::fromLatin1(chainMotionRoleName(motionFeatures.motionSecondRole)),
+            QString::number(motionFeatures.motionSecondConfidence, 'f', 2),
+            motionRoleProbabilitiesText(motionFeatures.motionRoleScores),
             QString::number(chain.subtreeSize),
             QString::number(chain.distanceToRoot),
             QStringLiteral("(%1, %2, %3)")
@@ -640,7 +658,7 @@ void MainWindow::createDock()
     chainsDock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea | Qt::BottomDockWidgetArea);
 
     m_chainView = new QTableWidget(chainsDock);
-    m_chainView->setColumnCount(26);
+    m_chainView->setColumnCount(31);
     m_chainView->setHorizontalHeaderLabels({
         QStringLiteral("ID"),
         QStringLiteral("Joints"),
@@ -665,6 +683,11 @@ void MainWindow::createDock()
         QStringLiteral("Contact Dur"),
         QStringLiteral("Contact Segs"),
         QStringLiteral("Contact Phase"),
+        QStringLiteral("Motion Role"),
+        QStringLiteral("Motion Conf"),
+        QStringLiteral("Motion 2nd"),
+        QStringLiteral("Motion 2 Conf"),
+        QStringLiteral("Motion Probs"),
         QStringLiteral("Subtree"),
         QStringLiteral("Root Dist"),
         QStringLiteral("Direction"),
