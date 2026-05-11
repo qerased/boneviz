@@ -396,6 +396,9 @@ void MainWindow::updateChains()
 
     const int previousSelectedChainId = m_selectedChainId;
     m_chains = SkeletonAnalysis::decomposeChains(*m_skeleton);
+    m_chainMotionFeatures = SkeletonAnalysis::computeChainMotionFeatures(
+        m_chains,
+        SkeletonAnalysis::sampleMotion(*m_skeleton, m_animationIndex, 60));
     const auto selectedIt = std::find_if(m_chains.begin(), m_chains.end(), [previousSelectedChainId](const auto& chain) {
         return chain.id == previousSelectedChainId;
     });
@@ -433,6 +436,9 @@ void MainWindow::updateChains()
         const QString centerline = chain.isCenterlineCandidate ? QStringLiteral("yes") : QStringLiteral("no");
         const QString pairId = chain.pairId >= 0 ? QString::number(chain.pairId) : QStringLiteral("-");
         const QString joints = QStringLiteral("%1 -> %2").arg(chain.startJointId).arg(chain.endJointId);
+        const ChainMotionFeatures motionFeatures = row < static_cast<int>(m_chainMotionFeatures.size())
+            ? m_chainMotionFeatures[static_cast<size_t>(row)]
+            : ChainMotionFeatures {};
 
         const QStringList values = {
             QString::number(chain.id),
@@ -450,6 +456,10 @@ void MainWindow::updateChains()
             QString::fromLatin1(chainStaticRoleName(chain.staticSecondRole)),
             QString::number(chain.staticSecondConfidence, 'f', 2),
             staticRoleProbabilitiesText(chain.staticRoleScores),
+            QString::number(motionFeatures.endpointAmplitude, 'f', 3),
+            QString::number(motionFeatures.endpointPathLength, 'f', 3),
+            QString::number(motionFeatures.meanEndpointVelocity, 'f', 3),
+            QString::number(motionFeatures.angularRangeDegrees, 'f', 1),
             QString::number(chain.subtreeSize),
             QString::number(chain.distanceToRoot),
             QStringLiteral("(%1, %2, %3)")
@@ -624,7 +634,7 @@ void MainWindow::createDock()
     chainsDock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea | Qt::BottomDockWidgetArea);
 
     m_chainView = new QTableWidget(chainsDock);
-    m_chainView->setColumnCount(18);
+    m_chainView->setColumnCount(22);
     m_chainView->setHorizontalHeaderLabels({
         QStringLiteral("ID"),
         QStringLiteral("Joints"),
@@ -641,6 +651,10 @@ void MainWindow::createDock()
         QStringLiteral("Static 2nd"),
         QStringLiteral("Static 2 Conf"),
         QStringLiteral("Static Probs"),
+        QStringLiteral("End Amp"),
+        QStringLiteral("End Path"),
+        QStringLiteral("Mean Vel"),
+        QStringLiteral("Angular"),
         QStringLiteral("Subtree"),
         QStringLiteral("Root Dist"),
         QStringLiteral("Direction"),

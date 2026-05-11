@@ -105,6 +105,14 @@ struct SkeletonMotionAnalysis {
     std::vector<SkeletonMotionFrame> frames;
 };
 
+struct ChainMotionFeatures {
+    int chainId = -1;
+    float endpointAmplitude = 0.0f;
+    float endpointPathLength = 0.0f;
+    float meanEndpointVelocity = 0.0f;
+    float angularRangeDegrees = 0.0f;
+};
+
 const char* skeletonSideName(SkeletonSide side);
 const char* chainStaticRoleName(ChainStaticRole role);
 
@@ -116,4 +124,6 @@ public:
     static std::vector<SkeletonAnalysisChain> decomposeChains(const Skeleton& skeleton);
     static SkeletonSymmetryResult estimateSymmetry(const Skeleton& skeleton, const std::vector<SkeletonAnalysisChain>& chains);
     static SkeletonMotionAnalysis sampleMotion(const Skeleton& skeleton, size_t animationIndex, int sampleCount = 60);
+    static std::vector<ChainMotionFeatures> computeChainMotionFeatures(const std::vector<SkeletonAnalysisChain>& chains,
+                                                                       const SkeletonMotionAnalysis& motion);
 };

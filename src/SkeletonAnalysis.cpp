@@ -774,3 +774,68 @@ SkeletonMotionAnalysis SkeletonAnalysis::sampleMotion(const Skeleton& skeleton, 
 
     return analysis;
 }
+
+std::vector<ChainMotionFeatures> SkeletonAnalysis::computeChainMotionFeatures(const std::vector<SkeletonAnalysisChain>& chains,
+                                                                              const SkeletonMotionAnalysis& motion)
+{
+    std::vector<ChainMotionFeatures> features;
+    features.reserve(chains.size());
+
+    if (!motion.hasAnimation || motion.frames.size() < 2) {
+        for (const auto& chain : chains) {
+            features.push_back({ chain.id });
+        }
+        return features;
+    }
+
+    for (const auto& chain : chains) {
+        ChainMotionFeatures chainFeatures;
+        chainFeatures.chainId = chain.id;
+
+        if (chain.startJointId < 0 ||
+            chain.endJointId < 0 ||
+            chain.startJointId >= static_cast<int>(motion.frames.front().rootRelativeJointPositions.size()) ||
+            chain.endJointId >= static_cast<int>(motion.frames.front().rootRelativeJointPositions.size())) {
+            features.push_back(chainFeatures);
+            continue;
+        }
+
+        const size_t startIndex = static_cast<size_t>(chain.startJointId);
+        const size_t endIndex = static_cast<size_t>(chain.endJointId);
+        const QVector3D firstEndpoint = motion.frames.front().rootRelativeJointPositions[endIndex];
+        const QVector3D firstDirection = motion.frames.front().rootRelativeJointPositions[endIndex] -
+            motion.frames.front().rootRelativeJointPositions[startIndex];
+        const QVector3D firstDirectionNormalized = firstDirection.length() > 0.0f ? firstDirection.normalized() : QVector3D();
+
+        QVector3D previousEndpoint = firstEndpoint;
+        for (size_t frameIndex = 0; frameIndex < motion.frames.size(); ++frameIndex) {
+            const auto& frame = motion.frames[frameIndex];
+            if (endIndex >= frame.rootRelativeJointPositions.size() || startIndex >= frame.rootRelativeJointPositions.size()) {
+                continue;
+            }
+
+            const QVector3D endpoint = frame.rootRelativeJointPositions[endIndex];
+            chainFeatures.endpointAmplitude = std::max(chainFeatures.endpointAmplitude, (endpoint - firstEndpoint).length());
+            if (frameIndex > 0) {
+                chainFeatures.endpointPathLength += (endpoint - previousEndpoint).length();
+            }
+            previousEndpoint = endpoint;
+
+            const QVector3D direction = frame.rootRelativeJointPositions[endIndex] -
+                frame.rootRelativeJointPositions[startIndex];
+            if (firstDirectionNormalized.length() > 0.0f && direction.length() > 0.0f) {
+                const float dot = std::clamp(QVector3D::dotProduct(firstDirectionNormalized, direction.normalized()), -1.0f, 1.0f);
+                const float angleRadians = std::acos(dot);
+                constexpr float radiansToDegrees = 57.29577951308232f;
+                chainFeatures.angularRangeDegrees = std::max(chainFeatures.angularRangeDegrees, angleRadians * radiansToDegrees);
+            }
+        }
+
+        chainFeatures.meanEndpointVelocity = motion.durationSeconds > 0.0
+            ? chainFeatures.endpointPathLength / static_cast<float>(motion.durationSeconds)
+            : 0.0f;
+        features.push_back(chainFeatures);
+    }
+
+    return features;
+}

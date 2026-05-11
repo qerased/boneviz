@@ -89,6 +89,7 @@ private:
     std::shared_ptr<SkeletonLabeling> m_labeling;
     std::vector<std::unique_ptr<SkeletonLabelingAlgorithm>> m_labelingAlgorithms;
     std::vector<SkeletonAnalysisChain> m_chains;
+    std::vector<ChainMotionFeatures> m_chainMotionFeatures;
     int m_selectedChainId = -1;
     bool m_highlightChains = true;
 };
