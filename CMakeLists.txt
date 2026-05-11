@@ -21,6 +21,8 @@ add_executable(boneviz
     src/Skeleton.cpp
     src/SkeletonColors.h
     src/SkeletonColors.cpp
+    src/SkeletonDiagnostics.h
+    src/SkeletonDiagnostics.cpp
     src/SkeletonImporter.h
     src/SkeletonImporter.cpp
     src/labeling/SkeletonLabeling.h

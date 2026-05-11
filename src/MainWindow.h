@@ -19,6 +19,7 @@ class QAction;
 class QActionGroup;
 class QMenu;
 class QTableView;
+class QTextEdit;
 class QTimer;
 
 class MainWindow : public QMainWindow {
@@ -53,12 +54,14 @@ private:
     void updateLabeling();
     bool isLabelingEnabled() const;
     void updateAnimationActions();
+    void updateDiagnostics();
 
     SkeletonLegendWidget* m_legendWidget = nullptr;
     PlanarSkeletonWidget* m_planarWidget = nullptr;
     SkeletonViewport* m_viewport = nullptr;
     QTimer* m_animationTimer = nullptr;
     QTableView* m_jointView = nullptr;
+    QTextEdit* m_diagnosticsView = nullptr;
     SkeletonTreeModel* m_jointModel = nullptr;
     QMenu* m_defaultSkeletonMenu = nullptr;
     QActionGroup* m_labelingActionGroup = nullptr;

@@ -1,5 +1,7 @@
 #include "MainWindow.h"
 
+#include "SkeletonDiagnostics.h"
+
 #include <QAction>
 #include <QActionGroup>
 #include <QCoreApplication>
@@ -15,6 +17,7 @@
 #include <QMessageBox>
 #include <QStatusBar>
 #include <QTableView>
+#include <QTextEdit>
 #include <QTimer>
 #include <QToolBar>
 
@@ -93,6 +96,7 @@ bool MainWindow::loadSkeletonFromFile(const QString& path)
     m_jointModel->setSkeleton(m_skeleton);
     m_viewport->setSkeleton(m_skeleton);
     m_planarWidget->setSkeleton(m_skeleton);
+    updateDiagnostics();
     updateLabeling();
     m_viewport->clearCenterJoint();
     selectJointById(-1);
@@ -157,6 +161,7 @@ void MainWindow::deleteSelectedJoint()
 
     m_jointModel->refresh();
     m_planarWidget->setSkeleton(m_skeleton);
+    updateDiagnostics();
     updateLabeling();
     updateAnimationActions();
     m_jointView->clearSelection();
@@ -324,6 +329,20 @@ void MainWindow::updateAnimationActions()
     }
 }
 
+void MainWindow::updateDiagnostics()
+{
+    if (!m_diagnosticsView) {
+        return;
+    }
+
+    if (!m_skeleton) {
+        m_diagnosticsView->setPlainText(QStringLiteral("No skeleton loaded."));
+        return;
+    }
+
+    m_diagnosticsView->setPlainText(SkeletonDiagnostics::analyze(*m_skeleton).toText());
+}
+
 QString MainWindow::defaultSkeletonsDir() const
 {
     const QStringList candidates = {
@@ -464,4 +483,15 @@ void MainWindow::createDock()
 
     dock->setWidget(m_jointView);
     addDockWidget(Qt::LeftDockWidgetArea, dock);
+
+    auto* diagnosticsDock = new QDockWidget(QStringLiteral("Diagnostics"), this);
+    diagnosticsDock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea | Qt::BottomDockWidgetArea);
+
+    m_diagnosticsView = new QTextEdit(diagnosticsDock);
+    m_diagnosticsView->setReadOnly(true);
+    m_diagnosticsView->setLineWrapMode(QTextEdit::NoWrap);
+    m_diagnosticsView->setPlainText(QStringLiteral("No skeleton loaded."));
+
+    diagnosticsDock->setWidget(m_diagnosticsView);
+    addDockWidget(Qt::RightDockWidgetArea, diagnosticsDock);
 }
