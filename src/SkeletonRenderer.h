@@ -6,6 +6,7 @@
 #include <QMatrix4x4>
 
 #include <memory>
+#include <vector>
 
 class QOpenGLFunctions;
 
@@ -18,6 +19,9 @@ public:
                 bool highlightLeaves,
                 int selectedJointId,
                 std::shared_ptr<const SkeletonLabeling> labeling,
+                const std::vector<int>& chainIdByChildJoint,
+                const std::vector<int>& selectedChainJointIds,
+                int selectedChainId,
                 bool showAxes,
                 const QVector3D& originOffset);
 

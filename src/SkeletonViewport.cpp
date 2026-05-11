@@ -51,6 +51,14 @@ void SkeletonViewport::setLabeling(std::shared_ptr<const SkeletonLabeling> label
     update();
 }
 
+void SkeletonViewport::setChainHighlights(std::vector<int> chainIdByChildJoint, std::vector<int> selectedChainJointIds, int selectedChainId)
+{
+    m_chainIdByChildJoint = std::move(chainIdByChildJoint);
+    m_selectedChainJointIds = std::move(selectedChainJointIds);
+    m_selectedChainId = selectedChainId;
+    update();
+}
+
 void SkeletonViewport::setCenterJoint(int jointId)
 {
     if (!m_skeleton || jointId < 0 || jointId >= static_cast<int>(m_skeleton->joints.size())) {
@@ -104,6 +112,9 @@ void SkeletonViewport::paintGL()
                       m_highlightLeaves,
                       m_selectedJointId,
                       m_labeling,
+                      m_chainIdByChildJoint,
+                      m_selectedChainJointIds,
+                      m_selectedChainId,
                       m_showAxes,
                       originOffset());
 }

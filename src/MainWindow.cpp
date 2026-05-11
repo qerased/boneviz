@@ -17,6 +17,8 @@
 #include <QMessageBox>
 #include <QStatusBar>
 #include <QTableView>
+#include <QTableWidget>
+#include <QTableWidgetItem>
 #include <QTextEdit>
 #include <QTimer>
 #include <QToolBar>
@@ -71,6 +73,12 @@ void MainWindow::setHighlightLeaves(bool enabled)
     m_legendWidget->setHighlightLeaves(enabled);
 }
 
+void MainWindow::setHighlightChains(bool enabled)
+{
+    m_highlightChains = enabled;
+    updateChains();
+}
+
 void MainWindow::setShowAxes(bool enabled)
 {
     m_viewport->setShowAxes(enabled);
@@ -96,6 +104,7 @@ bool MainWindow::loadSkeletonFromFile(const QString& path)
     m_jointModel->setSkeleton(m_skeleton);
     m_viewport->setSkeleton(m_skeleton);
     m_planarWidget->setSkeleton(m_skeleton);
+    updateChains();
     updateDiagnostics();
     updateLabeling();
     m_viewport->clearCenterJoint();
@@ -161,6 +170,7 @@ void MainWindow::deleteSelectedJoint()
 
     m_jointModel->refresh();
     m_planarWidget->setSkeleton(m_skeleton);
+    updateChains();
     updateDiagnostics();
     updateLabeling();
     updateAnimationActions();
@@ -259,6 +269,18 @@ void MainWindow::updateSelectedJoint(const QModelIndex& current)
     selectJointById(m_jointModel->jointIdAtRow(current.row()));
 }
 
+void MainWindow::updateSelectedChain(int row, int)
+{
+    if (row < 0 || row >= static_cast<int>(m_chains.size())) {
+        m_selectedChainId = -1;
+        updateChains();
+        return;
+    }
+
+    m_selectedChainId = m_chains[static_cast<size_t>(row)].id;
+    updateChains();
+}
+
 void MainWindow::selectJointById(int jointId)
 {
     if (!m_skeleton || jointId < 0 || jointId >= static_cast<int>(m_skeleton->joints.size())) {
@@ -341,6 +363,88 @@ void MainWindow::updateDiagnostics()
     }
 
     m_diagnosticsView->setPlainText(SkeletonDiagnostics::analyze(*m_skeleton).toText());
+}
+
+void MainWindow::updateChains()
+{
+    if (!m_skeleton) {
+        m_chains.clear();
+        m_selectedChainId = -1;
+        if (m_chainView) {
+            m_chainView->setRowCount(0);
+        }
+        if (m_viewport) {
+            m_viewport->setChainHighlights({}, {}, -1);
+        }
+        return;
+    }
+
+    const int previousSelectedChainId = m_selectedChainId;
+    m_chains = SkeletonAnalysis::decomposeChains(*m_skeleton);
+    const auto selectedIt = std::find_if(m_chains.begin(), m_chains.end(), [previousSelectedChainId](const auto& chain) {
+        return chain.id == previousSelectedChainId;
+    });
+    m_selectedChainId = selectedIt == m_chains.end() ? -1 : previousSelectedChainId;
+
+    std::vector<int> chainIdByChildJoint(m_skeleton->joints.size(), -1);
+    std::vector<int> selectedChainJointIds;
+    for (const auto& chain : m_chains) {
+        for (size_t i = 1; i < chain.jointIds.size(); ++i) {
+            const int childJointId = chain.jointIds[i];
+            if (childJointId >= 0 && childJointId < static_cast<int>(chainIdByChildJoint.size())) {
+                chainIdByChildJoint[static_cast<size_t>(childJointId)] = chain.id;
+            }
+        }
+
+        if (chain.id == m_selectedChainId) {
+            selectedChainJointIds = chain.jointIds;
+        }
+    }
+    if (m_highlightChains) {
+        m_viewport->setChainHighlights(std::move(chainIdByChildJoint), std::move(selectedChainJointIds), m_selectedChainId);
+    } else {
+        m_viewport->setChainHighlights({}, {}, -1);
+    }
+
+    if (!m_chainView) {
+        return;
+    }
+
+    m_chainView->blockSignals(true);
+    m_chainView->setRowCount(static_cast<int>(m_chains.size()));
+    for (int row = 0; row < static_cast<int>(m_chains.size()); ++row) {
+        const auto& chain = m_chains[static_cast<size_t>(row)];
+        const QString terminal = chain.isTerminal ? QStringLiteral("yes") : QStringLiteral("no");
+        const QString joints = QStringLiteral("%1 -> %2").arg(chain.startJointId).arg(chain.endJointId);
+
+        const QStringList values = {
+            QString::number(chain.id),
+            joints,
+            QString::number(chain.boneCount),
+            QString::number(chain.length, 'f', 3),
+            terminal,
+            QString::number(chain.subtreeSize),
+            QString::number(chain.distanceToRoot),
+            QStringLiteral("(%1, %2, %3)")
+                .arg(chain.meanDirection.x(), 0, 'f', 2)
+                .arg(chain.meanDirection.y(), 0, 'f', 2)
+                .arg(chain.meanDirection.z(), 0, 'f', 2),
+        };
+
+        for (int column = 0; column < values.size(); ++column) {
+            auto* item = new QTableWidgetItem(values[column]);
+            item->setFlags(item->flags() & ~Qt::ItemIsEditable);
+            m_chainView->setItem(row, column, item);
+        }
+    }
+    m_chainView->blockSignals(false);
+
+    if (m_selectedChainId >= 0) {
+        const int selectedRow = static_cast<int>(std::distance(m_chains.begin(), selectedIt));
+        m_chainView->selectRow(selectedRow);
+    } else {
+        m_chainView->clearSelection();
+    }
 }
 
 QString MainWindow::defaultSkeletonsDir() const
@@ -433,6 +537,11 @@ void MainWindow::createActions()
     m_highlightLeavesAction->setCheckable(true);
     connect(m_highlightLeavesAction, &QAction::toggled, this, &MainWindow::setHighlightLeaves);
 
+    m_highlightChainsAction = toolbar->addAction(QStringLiteral("Highlight Chains"));
+    m_highlightChainsAction->setCheckable(true);
+    m_highlightChainsAction->setChecked(m_highlightChains);
+    connect(m_highlightChainsAction, &QAction::toggled, this, &MainWindow::setHighlightChains);
+
     m_showAxesAction = toolbar->addAction(QStringLiteral("Show Axes"));
     m_showAxesAction->setCheckable(true);
     m_showAxesAction->setChecked(true);
@@ -483,6 +592,31 @@ void MainWindow::createDock()
 
     dock->setWidget(m_jointView);
     addDockWidget(Qt::LeftDockWidgetArea, dock);
+
+    auto* chainsDock = new QDockWidget(QStringLiteral("Chains"), this);
+    chainsDock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea | Qt::BottomDockWidgetArea);
+
+    m_chainView = new QTableWidget(chainsDock);
+    m_chainView->setColumnCount(8);
+    m_chainView->setHorizontalHeaderLabels({
+        QStringLiteral("ID"),
+        QStringLiteral("Joints"),
+        QStringLiteral("Bones"),
+        QStringLiteral("Length"),
+        QStringLiteral("Terminal"),
+        QStringLiteral("Subtree"),
+        QStringLiteral("Root Dist"),
+        QStringLiteral("Direction"),
+    });
+    m_chainView->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_chainView->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_chainView->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_chainView->horizontalHeader()->setStretchLastSection(true);
+    m_chainView->verticalHeader()->hide();
+    connect(m_chainView, &QTableWidget::cellClicked, this, &MainWindow::updateSelectedChain);
+
+    chainsDock->setWidget(m_chainView);
+    addDockWidget(Qt::BottomDockWidgetArea, chainsDock);
 
     auto* diagnosticsDock = new QDockWidget(QStringLiteral("Diagnostics"), this);
     diagnosticsDock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea | Qt::BottomDockWidgetArea);

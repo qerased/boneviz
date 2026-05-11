@@ -2,7 +2,9 @@
 
 #include <QQuaternion>
 
+#include <algorithm>
 #include <functional>
+#include <limits>
 
 namespace {
 struct RestTransform {
@@ -92,4 +94,147 @@ std::vector<SkeletonAnalysisBone> SkeletonAnalysis::buildBones(const Skeleton& s
     }
 
     return bones;
+}
+
+std::vector<SkeletonAnalysisChain> SkeletonAnalysis::decomposeChains(const Skeleton& skeleton)
+{
+    const std::vector<SkeletonAnalysisBone> bones = buildBones(skeleton);
+    const std::vector<QVector3D> restPositions = computeGlobalRestPositions(skeleton);
+
+    std::vector<int> boneIdByChildJoint(skeleton.joints.size(), -1);
+    for (const auto& bone : bones) {
+        if (bone.childJointId >= 0 && bone.childJointId < static_cast<int>(boneIdByChildJoint.size())) {
+            boneIdByChildJoint[static_cast<size_t>(bone.childJointId)] = bone.id;
+        }
+    }
+
+    std::vector<int> distanceToRoot(skeleton.joints.size(), 0);
+    std::function<int(int)> computeDistance = [&](int jointId) {
+        if (jointId < 0 || jointId >= static_cast<int>(skeleton.joints.size())) {
+            return 0;
+        }
+
+        const auto& joint = skeleton.joints[static_cast<size_t>(jointId)];
+        if (joint.parentId < 0 || joint.parentId >= static_cast<int>(skeleton.joints.size())) {
+            return 0;
+        }
+        return 1 + computeDistance(joint.parentId);
+    };
+
+    for (const auto& joint : skeleton.joints) {
+        if (joint.id >= 0 && joint.id < static_cast<int>(distanceToRoot.size())) {
+            distanceToRoot[static_cast<size_t>(joint.id)] = computeDistance(joint.id);
+        }
+    }
+
+    std::function<int(int)> computeSubtreeSize = [&](int jointId) {
+        if (jointId < 0 || jointId >= static_cast<int>(skeleton.joints.size())) {
+            return 0;
+        }
+
+        int result = 1;
+        const auto& joint = skeleton.joints[static_cast<size_t>(jointId)];
+        for (const int childId : joint.children) {
+            result += computeSubtreeSize(childId);
+        }
+        return result;
+    };
+
+    auto degree = [&](const Joint& joint) {
+        return static_cast<int>(joint.children.size()) + (joint.parentId >= 0 ? 1 : 0);
+    };
+
+    std::vector<SkeletonAnalysisChain> chains;
+
+    for (const auto& startJoint : skeleton.joints) {
+        if (startJoint.children.empty()) {
+            continue;
+        }
+
+        const bool isChainStart = startJoint.parentId < 0 || degree(startJoint) != 2;
+        if (!isChainStart) {
+            continue;
+        }
+
+        for (const int firstChildId : startJoint.children) {
+            if (firstChildId < 0 || firstChildId >= static_cast<int>(skeleton.joints.size())) {
+                continue;
+            }
+
+            SkeletonAnalysisChain chain;
+            chain.id = static_cast<int>(chains.size());
+            chain.startJointId = startJoint.id;
+            chain.jointIds.push_back(startJoint.id);
+
+            int currentId = firstChildId;
+            while (currentId >= 0 && currentId < static_cast<int>(skeleton.joints.size())) {
+                const auto& current = skeleton.joints[static_cast<size_t>(currentId)];
+                chain.jointIds.push_back(currentId);
+
+                if (currentId < static_cast<int>(boneIdByChildJoint.size())) {
+                    const int boneId = boneIdByChildJoint[static_cast<size_t>(currentId)];
+                    if (boneId >= 0) {
+                        chain.boneIds.push_back(boneId);
+                        chain.length += bones[static_cast<size_t>(boneId)].length;
+                    }
+                }
+
+                if (current.children.empty() || degree(current) != 2) {
+                    break;
+                }
+
+                currentId = current.children.front();
+            }
+
+            if (chain.boneIds.empty()) {
+                continue;
+            }
+
+            chain.endJointId = chain.jointIds.back();
+            chain.boneCount = static_cast<int>(chain.boneIds.size());
+            chain.isTerminal = skeleton.joints[static_cast<size_t>(chain.endJointId)].children.empty();
+            chain.subtreeSize = computeSubtreeSize(chain.endJointId);
+            chain.distanceToRoot = chain.startJointId >= 0 &&
+                    chain.startJointId < static_cast<int>(distanceToRoot.size())
+                ? distanceToRoot[static_cast<size_t>(chain.startJointId)]
+                : 0;
+
+            QVector3D minPoint(std::numeric_limits<float>::max(),
+                               std::numeric_limits<float>::max(),
+                               std::numeric_limits<float>::max());
+            QVector3D maxPoint(std::numeric_limits<float>::lowest(),
+                               std::numeric_limits<float>::lowest(),
+                               std::numeric_limits<float>::lowest());
+            for (const int jointId : chain.jointIds) {
+                if (jointId < 0 || jointId >= static_cast<int>(restPositions.size())) {
+                    continue;
+                }
+                const auto& p = restPositions[static_cast<size_t>(jointId)];
+                minPoint.setX(std::min(minPoint.x(), p.x()));
+                minPoint.setY(std::min(minPoint.y(), p.y()));
+                minPoint.setZ(std::min(minPoint.z(), p.z()));
+                maxPoint.setX(std::max(maxPoint.x(), p.x()));
+                maxPoint.setY(std::max(maxPoint.y(), p.y()));
+                maxPoint.setZ(std::max(maxPoint.z(), p.z()));
+            }
+
+            chain.boundsMin = minPoint;
+            chain.boundsMax = maxPoint;
+
+            if (chain.startJointId >= 0 &&
+                chain.startJointId < static_cast<int>(restPositions.size()) &&
+                chain.endJointId >= 0 &&
+                chain.endJointId < static_cast<int>(restPositions.size())) {
+                const QVector3D direction = restPositions[static_cast<size_t>(chain.endJointId)] -
+                    restPositions[static_cast<size_t>(chain.startJointId)];
+                if (direction.length() > 0.0f) {
+                    chain.meanDirection = direction.normalized();
+                }
+            }
+
+            chains.push_back(chain);
+        }
+    }
+
+    return chains;
 }

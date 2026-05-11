@@ -7,6 +7,7 @@
 #include <QVector3D>
 
 #include <memory>
+#include <vector>
 
 class SkeletonViewport : public QOpenGLWidget {
     Q_OBJECT
@@ -19,6 +20,7 @@ public:
     void setShowAxes(bool enabled);
     void setSelectedJoint(int jointId);
     void setLabeling(std::shared_ptr<const SkeletonLabeling> labeling);
+    void setChainHighlights(std::vector<int> chainIdByChildJoint, std::vector<int> selectedChainJointIds, int selectedChainId);
     void setCenterJoint(int jointId);
     void clearCenterJoint();
     void resetCamera();
@@ -44,6 +46,9 @@ private:
     bool m_showAxes = true;
     int m_selectedJointId = -1;
     int m_centerJointId = -1;
+    int m_selectedChainId = -1;
+    std::vector<int> m_chainIdByChildJoint;
+    std::vector<int> m_selectedChainJointIds;
     std::shared_ptr<const SkeletonLabeling> m_labeling;
     QVector3D m_target;
     QVector3D m_pan;
