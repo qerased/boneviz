@@ -32,6 +32,8 @@ add_executable(boneviz
     src/labeling/SkeletonLabelingAlgorithm.h
     src/labeling/SkeletonLabelingRegistry.h
     src/labeling/SkeletonLabelingRegistry.cpp
+    src/labeling/algorithms/DiagnosticSemanticLabelingAlgorithm.h
+    src/labeling/algorithms/DiagnosticSemanticLabelingAlgorithm.cpp
     src/labeling/algorithms/NameHeuristicLabelingAlgorithm.h
     src/labeling/algorithms/NameHeuristicLabelingAlgorithm.cpp
     src/labeling/algorithms/NoopLabelingAlgorithm.h
