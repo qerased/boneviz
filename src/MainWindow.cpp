@@ -424,6 +424,7 @@ void MainWindow::updateChains()
             QString::number(chain.boneCount),
             QString::number(chain.length, 'f', 3),
             terminal,
+            QString::fromLatin1(skeletonSideName(chain.side)),
             centerline,
             QString::number(chain.centerlineScore, 'f', 3),
             QString::number(chain.subtreeSize),
@@ -600,13 +601,14 @@ void MainWindow::createDock()
     chainsDock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea | Qt::BottomDockWidgetArea);
 
     m_chainView = new QTableWidget(chainsDock);
-    m_chainView->setColumnCount(10);
+    m_chainView->setColumnCount(11);
     m_chainView->setHorizontalHeaderLabels({
         QStringLiteral("ID"),
         QStringLiteral("Joints"),
         QStringLiteral("Bones"),
         QStringLiteral("Length"),
         QStringLiteral("Terminal"),
+        QStringLiteral("Side"),
         QStringLiteral("Centerline"),
         QStringLiteral("Center Score"),
         QStringLiteral("Subtree"),

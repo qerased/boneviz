@@ -53,6 +53,12 @@ QString SkeletonDiagnosticsReport::toText() const
     lines << QStringLiteral("  Radius: %1").arg(radius, 0, 'f', 3);
     lines << QStringLiteral("  Shortest bone: %1").arg(shortestBoneLength, 0, 'f', 6);
     lines << QStringLiteral("  Longest bone: %1").arg(longestBoneLength, 0, 'f', 6);
+    lines << QString();
+    lines << QStringLiteral("Symmetry");
+    lines << QStringLiteral("  Plane normal: %1").arg(vectorToText(symmetryPlaneNormal));
+    lines << QStringLiteral("  Plane offset: %1").arg(symmetryPlaneOffset, 0, 'f', 3);
+    lines << QStringLiteral("  Mirror error: %1").arg(symmetryMirrorError, 0, 'f', 4);
+    lines << QStringLiteral("  Confidence: %1").arg(symmetryConfidence, 0, 'f', 3);
 
     if (!animationSummaries.empty()) {
         lines << QString();
@@ -83,6 +89,12 @@ SkeletonDiagnosticsReport SkeletonDiagnostics::analyze(const Skeleton& skeleton)
     report.radius = skeleton.radius();
     const std::vector<SkeletonAnalysisBone> bones = SkeletonAnalysis::buildBones(skeleton);
     report.boneCount = static_cast<int>(bones.size());
+    const std::vector<SkeletonAnalysisChain> chains = SkeletonAnalysis::decomposeChains(skeleton);
+    const SkeletonSymmetryResult symmetry = SkeletonAnalysis::estimateSymmetry(skeleton, chains);
+    report.symmetryPlaneNormal = symmetry.planeNormal;
+    report.symmetryPlaneOffset = symmetry.planeOffset;
+    report.symmetryMirrorError = symmetry.mirrorError;
+    report.symmetryConfidence = symmetry.confidence;
 
     if (skeleton.joints.empty()) {
         report.warnings << QStringLiteral("Skeleton has no joints.");

@@ -3,6 +3,8 @@
 #include <QQuaternion>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <functional>
 #include <limits>
 
@@ -11,6 +13,51 @@ struct RestTransform {
     QVector3D position;
     QQuaternion rotation;
 };
+
+float signedPlaneDistance(const QVector3D& point, const QVector3D& normal, float offset)
+{
+    return QVector3D::dotProduct(point, normal) - offset;
+}
+
+QVector3D mirroredPoint(const QVector3D& point, const QVector3D& normal, float offset)
+{
+    return point - normal * (2.0f * signedPlaneDistance(point, normal, offset));
+}
+
+float nearestPointDistance(const QVector3D& point, const std::vector<QVector3D>& points)
+{
+    float bestDistance = std::numeric_limits<float>::max();
+    for (const auto& candidate : points) {
+        bestDistance = std::min(bestDistance, (point - candidate).length());
+    }
+    return bestDistance == std::numeric_limits<float>::max() ? 0.0f : bestDistance;
+}
+
+SkeletonSide sideFromDistance(float distance, float centerEpsilon, bool hasReliablePlane)
+{
+    if (!hasReliablePlane) {
+        return SkeletonSide::Unknown;
+    }
+    if (std::abs(distance) <= centerEpsilon) {
+        return SkeletonSide::Center;
+    }
+    return distance > 0.0f ? SkeletonSide::Right : SkeletonSide::Left;
+}
+}
+
+const char* skeletonSideName(SkeletonSide side)
+{
+    switch (side) {
+    case SkeletonSide::Left:
+        return "left";
+    case SkeletonSide::Right:
+        return "right";
+    case SkeletonSide::Center:
+        return "center";
+    case SkeletonSide::Unknown:
+    default:
+        return "unknown";
+    }
 }
 
 std::vector<QVector3D> SkeletonAnalysis::computeGlobalRestPositions(const Skeleton& skeleton)
@@ -277,5 +324,102 @@ std::vector<SkeletonAnalysisChain> SkeletonAnalysis::decomposeChains(const Skele
             chain.centerlineScore >= maxCenterlineScore * 0.70f;
     }
 
+    const SkeletonSymmetryResult symmetry = estimateSymmetry(skeleton, chains);
+    for (auto& chain : chains) {
+        if (chain.id >= 0 && chain.id < static_cast<int>(symmetry.chainSides.size())) {
+            chain.side = symmetry.chainSides[static_cast<size_t>(chain.id)];
+        }
+    }
+
     return chains;
+}
+
+SkeletonSymmetryResult SkeletonAnalysis::estimateSymmetry(const Skeleton& skeleton, const std::vector<SkeletonAnalysisChain>& chains)
+{
+    SkeletonSymmetryResult result;
+    result.jointSides.assign(skeleton.joints.size(), SkeletonSide::Unknown);
+    result.chainSides.assign(chains.size(), SkeletonSide::Unknown);
+
+    const std::vector<QVector3D> restPositions = computeGlobalRestPositions(skeleton);
+    if (restPositions.size() < 2) {
+        return result;
+    }
+
+    QVector3D minPoint(std::numeric_limits<float>::max(),
+                       std::numeric_limits<float>::max(),
+                       std::numeric_limits<float>::max());
+    QVector3D maxPoint(std::numeric_limits<float>::lowest(),
+                       std::numeric_limits<float>::lowest(),
+                       std::numeric_limits<float>::lowest());
+    for (const auto& point : restPositions) {
+        minPoint.setX(std::min(minPoint.x(), point.x()));
+        minPoint.setY(std::min(minPoint.y(), point.y()));
+        minPoint.setZ(std::min(minPoint.z(), point.z()));
+        maxPoint.setX(std::max(maxPoint.x(), point.x()));
+        maxPoint.setY(std::max(maxPoint.y(), point.y()));
+        maxPoint.setZ(std::max(maxPoint.z(), point.z()));
+    }
+
+    const QVector3D center = (minPoint + maxPoint) * 0.5f;
+    const float diagonal = std::max((maxPoint - minPoint).length(), 0.000001f);
+    const std::array<QVector3D, 3> normals = {
+        QVector3D(1.0f, 0.0f, 0.0f),
+        QVector3D(0.0f, 1.0f, 0.0f),
+        QVector3D(0.0f, 0.0f, 1.0f),
+    };
+
+    float bestError = std::numeric_limits<float>::max();
+    QVector3D bestNormal = normals.front();
+    float bestOffset = 0.0f;
+
+    for (const auto& normal : normals) {
+        const float offset = QVector3D::dotProduct(center, normal);
+        float errorSum = 0.0f;
+        for (const auto& point : restPositions) {
+            errorSum += nearestPointDistance(mirroredPoint(point, normal, offset), restPositions);
+        }
+
+        const float normalizedError = errorSum / static_cast<float>(restPositions.size()) / diagonal;
+        if (normalizedError < bestError) {
+            bestError = normalizedError;
+            bestNormal = normal;
+            bestOffset = offset;
+        }
+    }
+
+    result.planeNormal = bestNormal;
+    result.planeOffset = bestOffset;
+    result.mirrorError = bestError;
+    result.confidence = std::clamp(1.0f - bestError * 4.0f, 0.0f, 1.0f);
+
+    const bool hasReliablePlane = result.confidence >= 0.35f;
+    const float centerEpsilon = diagonal * 0.035f;
+    for (const auto& joint : skeleton.joints) {
+        if (joint.id < 0 || joint.id >= static_cast<int>(restPositions.size())) {
+            continue;
+        }
+        const float distance = signedPlaneDistance(restPositions[static_cast<size_t>(joint.id)], bestNormal, bestOffset);
+        result.jointSides[static_cast<size_t>(joint.id)] = sideFromDistance(distance, centerEpsilon, hasReliablePlane);
+    }
+
+    for (const auto& chain : chains) {
+        if (chain.id < 0 || chain.id >= static_cast<int>(result.chainSides.size()) || chain.jointIds.empty()) {
+            continue;
+        }
+
+        float distanceSum = 0.0f;
+        int distanceCount = 0;
+        for (const int jointId : chain.jointIds) {
+            if (jointId < 0 || jointId >= static_cast<int>(restPositions.size())) {
+                continue;
+            }
+            distanceSum += signedPlaneDistance(restPositions[static_cast<size_t>(jointId)], bestNormal, bestOffset);
+            ++distanceCount;
+        }
+
+        const float averageDistance = distanceCount > 0 ? distanceSum / static_cast<float>(distanceCount) : 0.0f;
+        result.chainSides[static_cast<size_t>(chain.id)] = sideFromDistance(averageDistance, centerEpsilon, hasReliablePlane);
+    }
+
+    return result;
 }

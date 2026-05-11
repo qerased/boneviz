@@ -20,6 +20,10 @@ struct SkeletonDiagnosticsReport {
     QVector3D boundsMax;
     QVector3D boundsSize;
     float radius = 0.0f;
+    QVector3D symmetryPlaneNormal;
+    float symmetryPlaneOffset = 0.0f;
+    float symmetryMirrorError = 0.0f;
+    float symmetryConfidence = 0.0f;
     std::vector<int> rootJointIds;
     QStringList warnings;
     QStringList animationSummaries;
