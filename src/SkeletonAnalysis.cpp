@@ -7,6 +7,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <utility>
 
 namespace {
 struct RestTransform {
@@ -43,6 +44,140 @@ SkeletonSide sideFromDistance(float distance, float centerEpsilon, bool hasRelia
     }
     return distance > 0.0f ? SkeletonSide::Right : SkeletonSide::Left;
 }
+
+bool areOppositeSides(SkeletonSide a, SkeletonSide b)
+{
+    return (a == SkeletonSide::Left && b == SkeletonSide::Right) ||
+        (a == SkeletonSide::Right && b == SkeletonSide::Left);
+}
+
+float ratioSimilarity(float a, float b)
+{
+    const float denominator = std::max(std::max(a, b), 0.000001f);
+    return std::clamp(1.0f - std::abs(a - b) / denominator, 0.0f, 1.0f);
+}
+
+float boolSimilarity(bool a, bool b)
+{
+    return a == b ? 1.0f : 0.0f;
+}
+
+QVector3D restPositionForJoint(const std::vector<QVector3D>& restPositions, int jointId)
+{
+    if (jointId < 0 || jointId >= static_cast<int>(restPositions.size())) {
+        return {};
+    }
+    return restPositions[static_cast<size_t>(jointId)];
+}
+
+float mirroredEndpointSimilarity(const SkeletonAnalysisChain& a,
+                                 const SkeletonAnalysisChain& b,
+                                 const std::vector<QVector3D>& restPositions,
+                                 const SkeletonSymmetryResult& symmetry,
+                                 float diagonal)
+{
+    const QVector3D mirroredStart = mirroredPoint(restPositionForJoint(restPositions, a.startJointId),
+                                                  symmetry.planeNormal,
+                                                  symmetry.planeOffset);
+    const QVector3D mirroredEnd = mirroredPoint(restPositionForJoint(restPositions, a.endJointId),
+                                                symmetry.planeNormal,
+                                                symmetry.planeOffset);
+    const float startError = (mirroredStart - restPositionForJoint(restPositions, b.startJointId)).length();
+    const float endError = (mirroredEnd - restPositionForJoint(restPositions, b.endJointId)).length();
+    const float normalizedError = (startError + endError) * 0.5f / std::max(diagonal, 0.000001f);
+    return std::clamp(1.0f - normalizedError * 5.0f, 0.0f, 1.0f);
+}
+
+ChainStaticRole topStaticRole(const ChainStaticRoleScores& scores,
+                              float* confidence,
+                              ChainStaticRole* secondRole,
+                              float* secondConfidence)
+{
+    const std::array<std::pair<ChainStaticRole, float>, 8> values = {
+        std::pair { ChainStaticRole::Centerline, scores.centerline },
+        std::pair { ChainStaticRole::Appendage, scores.appendage },
+        std::pair { ChainStaticRole::TerminalEffector, scores.terminalEffector },
+        std::pair { ChainStaticRole::DigitGroup, scores.digitGroup },
+        std::pair { ChainStaticRole::HeadCandidate, scores.headCandidate },
+        std::pair { ChainStaticRole::TailCandidate, scores.tailCandidate },
+        std::pair { ChainStaticRole::Accessory, scores.accessory },
+        std::pair { ChainStaticRole::Unknown, scores.unknown },
+    };
+
+    auto best = values[0];
+    auto second = values[1];
+    if (second.second > best.second) {
+        std::swap(best, second);
+    }
+    for (size_t i = 2; i < values.size(); ++i) {
+        const auto& value = values[i];
+        if (value.second > best.second) {
+            second = best;
+            best = value;
+        } else if (value.second > second.second) {
+            second = value;
+        }
+    }
+    if (confidence) {
+        *confidence = best.second;
+    }
+    if (secondRole) {
+        *secondRole = second.first;
+    }
+    if (secondConfidence) {
+        *secondConfidence = second.second;
+    }
+    return best.first;
+}
+
+ChainStaticRoleScores normalizedStaticScores(float centerline,
+                                             float appendage,
+                                             float terminalEffector,
+                                             float digitGroup,
+                                             float headCandidate,
+                                             float tailCandidate,
+                                             float accessory)
+{
+    ChainStaticRoleScores scores;
+    scores.centerline = std::max(centerline, 0.0f);
+    scores.appendage = std::max(appendage, 0.0f);
+    scores.terminalEffector = std::max(terminalEffector, 0.0f);
+    scores.digitGroup = std::max(digitGroup, 0.0f);
+    scores.headCandidate = std::max(headCandidate, 0.0f);
+    scores.tailCandidate = std::max(tailCandidate, 0.0f);
+    scores.accessory = std::max(accessory, 0.0f);
+
+    const float bestKnown = std::max({ scores.centerline,
+                                       scores.appendage,
+                                       scores.terminalEffector,
+                                       scores.digitGroup,
+                                       scores.headCandidate,
+                                       scores.tailCandidate,
+                                       scores.accessory });
+    scores.unknown = std::clamp(0.45f - bestKnown * 0.35f, 0.05f, 0.45f);
+
+    const float sum = scores.centerline +
+        scores.appendage +
+        scores.terminalEffector +
+        scores.digitGroup +
+        scores.headCandidate +
+        scores.tailCandidate +
+        scores.accessory +
+        scores.unknown;
+    if (sum <= 0.0f) {
+        return scores;
+    }
+
+    scores.centerline /= sum;
+    scores.appendage /= sum;
+    scores.terminalEffector /= sum;
+    scores.digitGroup /= sum;
+    scores.headCandidate /= sum;
+    scores.tailCandidate /= sum;
+    scores.accessory /= sum;
+    scores.unknown /= sum;
+    return scores;
+}
 }
 
 const char* skeletonSideName(SkeletonSide side)
@@ -58,6 +193,38 @@ const char* skeletonSideName(SkeletonSide side)
     default:
         return "unknown";
     }
+}
+
+const char* chainStaticRoleName(ChainStaticRole role)
+{
+    switch (role) {
+    case ChainStaticRole::Centerline:
+        return "centerline";
+    case ChainStaticRole::Appendage:
+        return "appendage";
+    case ChainStaticRole::TerminalEffector:
+        return "terminal_effector";
+    case ChainStaticRole::DigitGroup:
+        return "digit_group";
+    case ChainStaticRole::HeadCandidate:
+        return "head_candidate";
+    case ChainStaticRole::TailCandidate:
+        return "tail_candidate";
+    case ChainStaticRole::Accessory:
+        return "accessory";
+    case ChainStaticRole::Unknown:
+    default:
+        return "unknown";
+    }
+}
+
+SkeletonAnalysisResult SkeletonAnalysis::analyze(const Skeleton& skeleton)
+{
+    SkeletonAnalysisResult result;
+    result.bones = buildBones(skeleton);
+    result.chains = decomposeChains(skeleton);
+    result.symmetry = estimateSymmetry(skeleton, result.chains);
+    return result;
 }
 
 std::vector<QVector3D> SkeletonAnalysis::computeGlobalRestPositions(const Skeleton& skeleton)
@@ -329,6 +496,99 @@ std::vector<SkeletonAnalysisChain> SkeletonAnalysis::decomposeChains(const Skele
         if (chain.id >= 0 && chain.id < static_cast<int>(symmetry.chainSides.size())) {
             chain.side = symmetry.chainSides[static_cast<size_t>(chain.id)];
         }
+    }
+
+    QVector3D minPoint(std::numeric_limits<float>::max(),
+                       std::numeric_limits<float>::max(),
+                       std::numeric_limits<float>::max());
+    QVector3D maxPoint(std::numeric_limits<float>::lowest(),
+                       std::numeric_limits<float>::lowest(),
+                       std::numeric_limits<float>::lowest());
+    for (const auto& point : restPositions) {
+        minPoint.setX(std::min(minPoint.x(), point.x()));
+        minPoint.setY(std::min(minPoint.y(), point.y()));
+        minPoint.setZ(std::min(minPoint.z(), point.z()));
+        maxPoint.setX(std::max(maxPoint.x(), point.x()));
+        maxPoint.setY(std::max(maxPoint.y(), point.y()));
+        maxPoint.setZ(std::max(maxPoint.z(), point.z()));
+    }
+    const float diagonal = std::max((maxPoint - minPoint).length(), 0.000001f);
+
+    int nextPairId = 0;
+    for (size_t i = 0; i < chains.size(); ++i) {
+        if (chains[i].pairId >= 0 || symmetry.confidence < 0.35f) {
+            continue;
+        }
+
+        int bestIndex = -1;
+        float bestScore = 0.0f;
+        for (size_t j = i + 1; j < chains.size(); ++j) {
+            if (chains[j].pairId >= 0 || !areOppositeSides(chains[i].side, chains[j].side)) {
+                continue;
+            }
+
+            const float lengthScore = ratioSimilarity(chains[i].length, chains[j].length);
+            const float boneCountScore = ratioSimilarity(static_cast<float>(chains[i].boneCount), static_cast<float>(chains[j].boneCount));
+            const float rootDistanceScore = ratioSimilarity(static_cast<float>(chains[i].distanceToRoot + 1),
+                                                            static_cast<float>(chains[j].distanceToRoot + 1));
+            const float terminalScore = boolSimilarity(chains[i].isTerminal, chains[j].isTerminal);
+            const float mirrorScore = mirroredEndpointSimilarity(chains[i], chains[j], restPositions, symmetry, diagonal);
+
+            const float score = 0.35f * mirrorScore +
+                0.25f * lengthScore +
+                0.15f * boneCountScore +
+                0.15f * rootDistanceScore +
+                0.10f * terminalScore;
+            if (score > bestScore) {
+                bestScore = score;
+                bestIndex = static_cast<int>(j);
+            }
+        }
+
+        if (bestIndex >= 0 && bestScore >= 0.55f) {
+            chains[i].pairId = nextPairId;
+            chains[static_cast<size_t>(bestIndex)].pairId = nextPairId;
+            chains[i].pairConfidence = bestScore;
+            chains[static_cast<size_t>(bestIndex)].pairConfidence = bestScore;
+            ++nextPairId;
+        }
+    }
+
+    for (auto& chain : chains) {
+        const float pairedScore = chain.pairId >= 0 ? chain.pairConfidence : 0.0f;
+        const float sideScore = chain.side == SkeletonSide::Left || chain.side == SkeletonSide::Right ? 1.0f : 0.0f;
+        const float centerSideScore = chain.side == SkeletonSide::Center ? 1.0f : 0.0f;
+        const float terminalScore = chain.isTerminal ? 1.0f : 0.0f;
+        const float shortSubtreeScore = chain.subtreeSize <= 2 ? 1.0f : 0.0f;
+        const float shortLengthScore = maxLength > 0.0f ? std::clamp(1.0f - chain.length / maxLength, 0.0f, 1.0f) : 0.0f;
+        const float distalScore = maxDistanceToRoot > 0
+            ? std::clamp(static_cast<float>(chain.distanceToRoot) / static_cast<float>(maxDistanceToRoot), 0.0f, 1.0f)
+            : 0.0f;
+        const float centerlineEvidence = chain.centerlineScore;
+
+        const float centerline = centerlineEvidence * (0.75f + 0.25f * centerSideScore);
+        const float appendage = 0.40f * pairedScore +
+            0.25f * sideScore +
+            0.20f * terminalScore +
+            0.15f * (1.0f - std::clamp(centerlineEvidence, 0.0f, 1.0f));
+        const float terminalEffector = terminalScore * (0.45f + 0.30f * distalScore + 0.25f * pairedScore);
+        const float digitGroup = terminalScore * shortSubtreeScore * shortLengthScore * (0.35f + 0.65f * sideScore);
+        const float headCandidate = terminalScore * centerSideScore * centerlineEvidence * 0.90f;
+        const float tailCandidate = terminalScore * centerSideScore * ratioSimilarity(chain.length, maxLength) * 0.75f;
+        const float accessory = shortSubtreeScore * shortLengthScore * (0.40f + 0.25f * terminalScore) *
+            (1.0f - std::min(pairedScore, 0.8f));
+
+        chain.staticRoleScores = normalizedStaticScores(centerline,
+                                                        appendage,
+                                                        terminalEffector,
+                                                        digitGroup,
+                                                        headCandidate,
+                                                        tailCandidate,
+                                                        accessory);
+        chain.staticTopRole = topStaticRole(chain.staticRoleScores,
+                                            &chain.staticConfidence,
+                                            &chain.staticSecondRole,
+                                            &chain.staticSecondConfidence);
     }
 
     return chains;

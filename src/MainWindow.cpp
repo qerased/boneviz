@@ -26,6 +26,21 @@
 #include <algorithm>
 #include <vector>
 
+namespace {
+QString staticRoleProbabilitiesText(const ChainStaticRoleScores& scores)
+{
+    return QStringLiteral("centerline=%1 appendage=%2 terminal=%3 digits=%4 head=%5 tail=%6 accessory=%7 unknown=%8")
+        .arg(scores.centerline, 0, 'f', 2)
+        .arg(scores.appendage, 0, 'f', 2)
+        .arg(scores.terminalEffector, 0, 'f', 2)
+        .arg(scores.digitGroup, 0, 'f', 2)
+        .arg(scores.headCandidate, 0, 'f', 2)
+        .arg(scores.tailCandidate, 0, 'f', 2)
+        .arg(scores.accessory, 0, 'f', 2)
+        .arg(scores.unknown, 0, 'f', 2);
+}
+}
+
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent)
 {
@@ -416,6 +431,7 @@ void MainWindow::updateChains()
         const auto& chain = m_chains[static_cast<size_t>(row)];
         const QString terminal = chain.isTerminal ? QStringLiteral("yes") : QStringLiteral("no");
         const QString centerline = chain.isCenterlineCandidate ? QStringLiteral("yes") : QStringLiteral("no");
+        const QString pairId = chain.pairId >= 0 ? QString::number(chain.pairId) : QStringLiteral("-");
         const QString joints = QStringLiteral("%1 -> %2").arg(chain.startJointId).arg(chain.endJointId);
 
         const QStringList values = {
@@ -425,8 +441,15 @@ void MainWindow::updateChains()
             QString::number(chain.length, 'f', 3),
             terminal,
             QString::fromLatin1(skeletonSideName(chain.side)),
+            pairId,
+            QString::number(chain.pairConfidence, 'f', 2),
             centerline,
             QString::number(chain.centerlineScore, 'f', 3),
+            QString::fromLatin1(chainStaticRoleName(chain.staticTopRole)),
+            QString::number(chain.staticConfidence, 'f', 2),
+            QString::fromLatin1(chainStaticRoleName(chain.staticSecondRole)),
+            QString::number(chain.staticSecondConfidence, 'f', 2),
+            staticRoleProbabilitiesText(chain.staticRoleScores),
             QString::number(chain.subtreeSize),
             QString::number(chain.distanceToRoot),
             QStringLiteral("(%1, %2, %3)")
@@ -601,7 +624,7 @@ void MainWindow::createDock()
     chainsDock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea | Qt::BottomDockWidgetArea);
 
     m_chainView = new QTableWidget(chainsDock);
-    m_chainView->setColumnCount(11);
+    m_chainView->setColumnCount(18);
     m_chainView->setHorizontalHeaderLabels({
         QStringLiteral("ID"),
         QStringLiteral("Joints"),
@@ -609,8 +632,15 @@ void MainWindow::createDock()
         QStringLiteral("Length"),
         QStringLiteral("Terminal"),
         QStringLiteral("Side"),
+        QStringLiteral("Pair"),
+        QStringLiteral("Pair Conf"),
         QStringLiteral("Centerline"),
         QStringLiteral("Center Score"),
+        QStringLiteral("Static Role"),
+        QStringLiteral("Static Conf"),
+        QStringLiteral("Static 2nd"),
+        QStringLiteral("Static 2 Conf"),
+        QStringLiteral("Static Probs"),
         QStringLiteral("Subtree"),
         QStringLiteral("Root Dist"),
         QStringLiteral("Direction"),

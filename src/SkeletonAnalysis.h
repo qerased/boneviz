@@ -13,6 +13,28 @@ enum class SkeletonSide {
     Unknown,
 };
 
+enum class ChainStaticRole {
+    Centerline,
+    Appendage,
+    TerminalEffector,
+    DigitGroup,
+    HeadCandidate,
+    TailCandidate,
+    Accessory,
+    Unknown,
+};
+
+struct ChainStaticRoleScores {
+    float centerline = 0.0f;
+    float appendage = 0.0f;
+    float terminalEffector = 0.0f;
+    float digitGroup = 0.0f;
+    float headCandidate = 0.0f;
+    float tailCandidate = 0.0f;
+    float accessory = 0.0f;
+    float unknown = 1.0f;
+};
+
 struct SkeletonAnalysisBone {
     int id = -1;
     int parentJointId = -1;
@@ -33,9 +55,16 @@ struct SkeletonAnalysisChain {
     bool isTerminal = false;
     int subtreeSize = 0;
     int distanceToRoot = 0;
+    int pairId = -1;
+    float pairConfidence = 0.0f;
     float centerlineScore = 0.0f;
     bool isCenterlineCandidate = false;
     SkeletonSide side = SkeletonSide::Unknown;
+    ChainStaticRoleScores staticRoleScores;
+    ChainStaticRole staticTopRole = ChainStaticRole::Unknown;
+    ChainStaticRole staticSecondRole = ChainStaticRole::Unknown;
+    float staticConfidence = 0.0f;
+    float staticSecondConfidence = 0.0f;
     QVector3D meanDirection;
     QVector3D boundsMin;
     QVector3D boundsMax;
@@ -50,10 +79,18 @@ struct SkeletonSymmetryResult {
     std::vector<SkeletonSide> chainSides;
 };
 
+struct SkeletonAnalysisResult {
+    std::vector<SkeletonAnalysisBone> bones;
+    std::vector<SkeletonAnalysisChain> chains;
+    SkeletonSymmetryResult symmetry;
+};
+
 const char* skeletonSideName(SkeletonSide side);
+const char* chainStaticRoleName(ChainStaticRole role);
 
 class SkeletonAnalysis {
 public:
+    static SkeletonAnalysisResult analyze(const Skeleton& skeleton);
     static std::vector<QVector3D> computeGlobalRestPositions(const Skeleton& skeleton);
     static std::vector<SkeletonAnalysisBone> buildBones(const Skeleton& skeleton);
     static std::vector<SkeletonAnalysisChain> decomposeChains(const Skeleton& skeleton);
