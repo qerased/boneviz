@@ -10,9 +10,12 @@
 
 struct SkeletonDiagnosticsReport {
     int jointCount = 0;
+    int boneCount = 0;
     int rootCount = 0;
     int leafCount = 0;
     int animationCount = 0;
+    float shortestBoneLength = 0.0f;
+    float longestBoneLength = 0.0f;
     QVector3D boundsMin;
     QVector3D boundsMax;
     QVector3D boundsSize;

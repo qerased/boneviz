@@ -19,6 +19,8 @@ add_executable(boneviz
     src/PlanarSkeletonWidget.cpp
     src/Skeleton.h
     src/Skeleton.cpp
+    src/SkeletonAnalysis.h
+    src/SkeletonAnalysis.cpp
     src/SkeletonColors.h
     src/SkeletonColors.cpp
     src/SkeletonDiagnostics.h

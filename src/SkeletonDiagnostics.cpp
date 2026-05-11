@@ -1,8 +1,11 @@
 #include "SkeletonDiagnostics.h"
 
+#include "SkeletonAnalysis.h"
+
 #include <QStringList>
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <unordered_map>
 
@@ -36,6 +39,7 @@ QString SkeletonDiagnosticsReport::toText() const
     QStringList lines;
     lines << QStringLiteral("Skeleton");
     lines << QStringLiteral("  Joints: %1").arg(jointCount);
+    lines << QStringLiteral("  Bones: %1").arg(boneCount);
     lines << QStringLiteral("  Roots: %1%2")
                  .arg(rootCount)
                  .arg(rootJointIds.empty()
@@ -47,6 +51,8 @@ QString SkeletonDiagnosticsReport::toText() const
     lines << QStringLiteral("  Bounds max: %1").arg(vectorToText(boundsMax));
     lines << QStringLiteral("  Bounds size: %1").arg(vectorToText(boundsSize));
     lines << QStringLiteral("  Radius: %1").arg(radius, 0, 'f', 3);
+    lines << QStringLiteral("  Shortest bone: %1").arg(shortestBoneLength, 0, 'f', 6);
+    lines << QStringLiteral("  Longest bone: %1").arg(longestBoneLength, 0, 'f', 6);
 
     if (!animationSummaries.empty()) {
         lines << QString();
@@ -75,6 +81,8 @@ SkeletonDiagnosticsReport SkeletonDiagnostics::analyze(const Skeleton& skeleton)
     report.jointCount = static_cast<int>(skeleton.joints.size());
     report.animationCount = static_cast<int>(skeleton.animations.size());
     report.radius = skeleton.radius();
+    const std::vector<SkeletonAnalysisBone> bones = SkeletonAnalysis::buildBones(skeleton);
+    report.boneCount = static_cast<int>(bones.size());
 
     if (skeleton.joints.empty()) {
         report.warnings << QStringLiteral("Skeleton has no joints.");
@@ -145,6 +153,30 @@ SkeletonDiagnosticsReport SkeletonDiagnostics::analyze(const Skeleton& skeleton)
     report.boundsMax = maxPoint;
     report.boundsSize = maxPoint - minPoint;
 
+    if (!bones.empty()) {
+        report.shortestBoneLength = std::numeric_limits<float>::max();
+        for (const auto& bone : bones) {
+            if (!std::isfinite(bone.length)) {
+                report.warnings << QStringLiteral("Bone %1 (%2 -> %3) has non-finite length.")
+                                       .arg(bone.id)
+                                       .arg(bone.parentJointId)
+                                       .arg(bone.childJointId);
+                continue;
+            }
+            if (bone.length == 0.0f) {
+                report.warnings << QStringLiteral("Bone %1 (%2 -> %3) has zero length.")
+                                       .arg(bone.id)
+                                       .arg(bone.parentJointId)
+                                       .arg(bone.childJointId);
+            }
+            report.shortestBoneLength = std::min(report.shortestBoneLength, bone.length);
+            report.longestBoneLength = std::max(report.longestBoneLength, bone.length);
+        }
+        if (report.shortestBoneLength == std::numeric_limits<float>::max()) {
+            report.shortestBoneLength = 0.0f;
+        }
+    }
+
     for (const auto& joint : skeleton.joints) {
         const bool hasChildren = joint.id >= 0 &&
             joint.id < static_cast<int>(childReferenceCounts.size()) &&
@@ -159,6 +191,13 @@ SkeletonDiagnosticsReport SkeletonDiagnostics::analyze(const Skeleton& skeleton)
     } else if (report.rootCount > 1) {
         report.warnings << QStringLiteral("Skeleton has multiple root joints: %1.")
                                .arg(idsToText(report.rootJointIds));
+    }
+
+    const int expectedBoneCount = report.jointCount - report.rootCount;
+    if (report.boneCount != expectedBoneCount) {
+        report.warnings << QStringLiteral("Bone count %1 does not match joints minus roots %2.")
+                               .arg(report.boneCount)
+                               .arg(expectedBoneCount);
     }
 
     for (const auto& [name, ids] : idsByName) {
