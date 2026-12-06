@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "seed": 20261206,
+  "subdivision_trials": 64,
+  "invariance_trials": 64,
+  "ik_frames": 121,
+  "boundary_tau": 0.72,
+  "numeric_tolerance": 1e-10,
+  "scale_range_log10": [-3, 3],
+  "source_lengths_m": [1.0, 1.0],
+  "targets": [
+    {"name": "same_reach_unequal", "lengths_m": [1.6, 0.4], "elbow_limit_rad": 3.141592653589793},
+    {"name": "three_links_locked_distal", "lengths_m": [0.7, 0.5, 0.4], "elbow_limit_rad": 3.141592653589793},
+    {"name": "limited_elbow", "lengths_m": [1.0, 1.0], "elbow_limit_rad": 1.5707963267948966}
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "command": "python3 -B boneviz/research/run_experiments.py",
+  "platform": "Linux-7.0.0-38-generic-x86_64-with-glibc2.39",
+  "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+  "raw_sha256": "75805c13206e7aef8298ca65a245e795b4db14c707f40a767b84c3b416205389",
+  "seed": 20261206,
+  "sha256": {
+    "config.json": "b5635588ac72747cd2c68b9f2fa529383fce6f61b91992a18c37620ce2eba33f",
+    "model.py": "e11d4e9b70c511133e50219b4acfc80d7fbd6b02b71270e249bb0e97908bfd73",
+    "run_experiments.py": "f7971a3a3db1c4276d3d09bfffb5848a58564f84ee428f6cba140308e21330f6",
+    "test_model.py": "cad9ca6d58563f3d902df246cc3dc44f169b736a093dff512eee6b59c17efde9"
+  }
+}

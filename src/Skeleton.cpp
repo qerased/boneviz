@@ -120,9 +120,9 @@ void Skeleton::resetPose()
     computeLeafFlags();
 }
 
-bool Skeleton::applyAnimation(size_t animationIndex, double timeInSeconds)
+bool Skeleton::applyAnimation(size_t animationIndex, double timeInSeconds, AnimationTimeMode mode)
 {
-    if (animationIndex >= animations.size()) {
+    if (animationIndex >= animations.size() || !std::isfinite(timeInSeconds)) {
         resetPose();
         return false;
     }
@@ -133,7 +133,10 @@ bool Skeleton::applyAnimation(size_t animationIndex, double timeInSeconds)
     const double durationSeconds = animationDurationSeconds(animationIndex);
     double localTime = timeInSeconds * std::max(animation.ticksPerSecond, 0.000001);
     if (animation.duration > 0.0 && durationSeconds > 0.0) {
-        localTime = std::fmod(std::max(timeInSeconds, 0.0), durationSeconds) * animation.ticksPerSecond;
+        const double seconds = mode == AnimationTimeMode::Loop
+            ? std::fmod(std::max(timeInSeconds, 0.0), durationSeconds)
+            : std::clamp(timeInSeconds, 0.0, durationSeconds);
+        localTime = seconds * animation.ticksPerSecond;
     }
 
     for (const auto& channel : animation.channels) {

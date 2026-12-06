@@ -6,6 +6,7 @@
 #include <QAbstractTableModel>
 
 #include <memory>
+#include <map>
 
 class SkeletonTreeModel : public QAbstractTableModel {
     Q_OBJECT
@@ -16,6 +17,7 @@ public:
     void setSkeleton(std::shared_ptr<Skeleton> skeleton);
     void setLabeling(std::shared_ptr<const SkeletonLabeling> labeling);
     void refresh();
+    void setManualOverrides(const std::map<int, BoneCategory>& overrides);
     int jointIdAtRow(int row) const;
 
     int rowCount(const QModelIndex& parent = QModelIndex()) const override;
@@ -24,6 +26,7 @@ public:
     QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override;
 
 private:
+    std::map<int, BoneCategory> m_overrides;
     std::shared_ptr<Skeleton> m_skeleton;
     std::shared_ptr<const SkeletonLabeling> m_labeling;
 };

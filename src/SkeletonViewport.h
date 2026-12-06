@@ -53,6 +53,7 @@ private:
     QVector3D m_target;
     QVector3D m_pan;
     float m_distance = 4.0f;
+    float m_sceneRadius = 1.0f;
     float m_yaw = 35.0f;
     float m_pitch = -20.0f;
     QPoint m_lastMousePos;

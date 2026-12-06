@@ -2,7 +2,21 @@
 
 #include "SkeletonDiagnostics.h"
 #include "SkeletonAnalysisConfig.h"
+#include "SkeletonColors.h"
 
+#include <QCloseEvent>
+#include <QComboBox>
+#include <QLabel>
+#include <QPushButton>
+#include <QLineEdit>
+#include <QCheckBox>
+#include <QVBoxLayout>
+#include <QHBoxLayout>
+#include <QSignalBlocker>
+#include <QUndoCommand>
+#include <QUndoStack>
+#include <QStyle>
+#include <functional>
 #include <QAction>
 #include <QActionGroup>
 #include <QCoreApplication>
@@ -28,6 +42,41 @@
 #include <vector>
 
 namespace {
+class OverrideCommand : public QUndoCommand {
+public:
+    OverrideCommand(std::function<void(std::optional<BoneCategory>)> apply,
+                    std::optional<BoneCategory> before, std::optional<BoneCategory> after,
+                    const QString& text)
+        : m_apply(std::move(apply)), m_before(before), m_after(after) { setText(text); }
+    void undo() override { m_apply(m_before); }
+    void redo() override { m_apply(m_after); }
+private:
+    std::function<void(std::optional<BoneCategory>)> m_apply;
+    std::optional<BoneCategory> m_before, m_after;
+};
+
+QJsonObject currentAnalysisConfig()
+{
+    using namespace SkeletonAnalysisConfig;
+    return {
+        {"motionSampleCount", defaultMotionSampleCount},
+        {"centerlineMinScore", centerlineMinScore},
+        {"centerlineCandidateRatio", centerlineCandidateRatio},
+        {"centerlineTerminalPenalty", centerlineTerminalPenalty},
+        {"reliableSymmetryConfidence", reliableSymmetryConfidence},
+        {"symmetryCenterEpsilonDiagonalFactor", symmetryCenterEpsilonDiagonalFactor},
+        {"pairMinConfidence", pairMinConfidence},
+        {"groundHeightPercentile", groundHeightPercentile},
+        {"contactHeightChainLengthFactor", contactHeightChainLengthFactor},
+        {"contactVelocityChainLengthFactor", contactVelocityChainLengthFactor},
+        {"projectionConflictThreshold", projectionConflictThreshold},
+        {"projectionConflictConfidenceThreshold", projectionConflictConfidenceThreshold},
+        {"projectionMinConfidence", projectionMinConfidence},
+        {"projectionMinTopGap", projectionMinTopGap},
+        {"staticProjectionMinConfidence", staticProjectionMinConfidence}
+    };
+}
+
 QString staticRoleProbabilitiesText(const ChainStaticRoleScores& scores)
 {
     return QStringLiteral("centerline=%1 appendage=%2 terminal=%3 digits=%4 head=%5 tail=%6 accessory=%7 unknown=%8")
@@ -74,8 +123,21 @@ QString finalRoleProbabilitiesText(const ChainFinalRoleScores& scores)
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent)
 {
-    m_viewport = new SkeletonViewport(this);
-    setCentralWidget(m_viewport);
+    auto* workspace = new QWidget(this);
+    auto* layout = new QVBoxLayout(workspace);
+    layout->setContentsMargins(12, 12, 12, 12);
+    m_summary = new QLabel(QStringLiteral("Загрузите скелет, чтобы начать разметку"), workspace);
+    m_summary->setObjectName(QStringLiteral("summary"));
+    m_summary->setWordWrap(true);
+    layout->addWidget(m_summary);
+    m_viewport = new SkeletonViewport(workspace);
+    layout->addWidget(m_viewport, 1);
+    auto* hint = new QLabel(QStringLiteral("Выберите сустав в списке или на 2D-схеме • Мышь в 3D управляет камерой"), workspace);
+    hint->setWordWrap(true);
+    layout->addWidget(hint);
+    setCentralWidget(workspace);
+    m_undoStack = new QUndoStack(this);
+    connect(m_undoStack, &QUndoStack::cleanChanged, this, [this] { updateDocumentState(); });
 
     m_planarWidget = new PlanarSkeletonWidget(this);
     m_planarWidget->setWindowFlag(Qt::Window, true);
@@ -97,12 +159,21 @@ MainWindow::MainWindow(QWidget* parent)
 
     m_jointModel = new SkeletonTreeModel(this);
     m_labelingAlgorithms = SkeletonLabelingRegistry::createAlgorithms();
+    // Only implemented methods belong in the working UI.
+    std::erase_if(m_labelingAlgorithms, [](const auto& algorithm) {
+        return algorithm->id() != QStringLiteral("diagnostic-semantic") &&
+               algorithm->id() != QStringLiteral("name-heuristic");
+    });
+    for (size_t i = 0; i < m_labelingAlgorithms.size(); ++i)
+        if (m_labelingAlgorithms[i]->id() == QStringLiteral("diagnostic-semantic"))
+            m_labelingAlgorithmIndex = static_cast<int>(i);
 
     createActions();
     createDock();
 
-    setWindowTitle(QStringLiteral("BoneViz"));
-    resize(1200, 800);
+    applyUiStyle();
+    resize(1280, 800);
+    updateDocumentState();
 }
 
 void MainWindow::openSkeleton()
@@ -138,37 +209,46 @@ void MainWindow::setShowAxes(bool enabled)
 
 bool MainWindow::loadSkeletonFromFile(const QString& path)
 {
+    QString error;
+    const auto hash = LabelingProject::hashAsset(path, &error);
+    if (hash.isEmpty()) { QMessageBox::critical(this, tr("Ошибка загрузки"), error); return false; }
     SkeletonImporter importer;
     auto skeleton = importer.loadFromFile(path);
-    if (!skeleton) {
-        QMessageBox::critical(this,
-                              QStringLiteral("Could not open skeleton"),
-                              importer.lastError());
-        return false;
-    }
+    if (!skeleton) { QMessageBox::critical(this, tr("Ошибка загрузки"), importer.lastError()); return false; }
+    if (!maybeSave()) return false;
+    m_undoStack->clear();
+    m_project = {};
+    m_project.assetPath = QFileInfo(path).absoluteFilePath();
+    m_project.assetSha256 = hash;
+    m_project.jointPaths = LabelingProject::pathsForSkeleton(*skeleton);
+    for (const auto& joint : skeleton->joints) m_project.parentIds.push_back(joint.parentId);
+    m_projectPath.clear();
+    adoptSkeleton(std::make_shared<Skeleton>(std::move(*skeleton)));
+    updateLabeling();
+    statusBar()->showMessage(tr("Скелет загружен и предварительно размечен. Проверьте категории."), 6000);
+    return true;
+}
 
-    if (m_animationTimer->isActive()) {
-        m_animationTimer->stop();
-    }
+void MainWindow::adoptSkeleton(std::shared_ptr<Skeleton> skeleton)
+{
+    m_animationTimer->stop();
     m_animationTimeOffset = 0.0;
-    m_skeleton = std::make_shared<Skeleton>(std::move(*skeleton));
     m_animationIndex = 0;
+    m_selectedJointId = -1;
+    m_selectedChainId = -1;
+    m_skeleton = std::move(skeleton);
     m_jointModel->setSkeleton(m_skeleton);
     m_viewport->setSkeleton(m_skeleton);
     m_planarWidget->setSkeleton(m_skeleton);
-    updateChains();
-    updateDiagnostics();
-    updateLabeling();
     m_viewport->clearCenterJoint();
-    selectJointById(-1);
     m_centerJointId = -1;
     m_resetCenterAction->setEnabled(false);
+    m_setCenterAction->setEnabled(false);
+    m_jointSearch->clear();
+    m_unknownOnly->setChecked(false);
+    updateChains();
+    updateDiagnostics();
     updateAnimationActions();
-    statusBar()->showMessage(QStringLiteral("Loaded %1 joints from %2")
-                                 .arg(m_skeleton->joints.size())
-                                 .arg(QFileInfo(path).fileName()),
-                             5000);
-    return true;
 }
 
 void MainWindow::setSelectedJointAsCenter()
@@ -194,53 +274,6 @@ void MainWindow::resetCenterJoint()
 void MainWindow::resetView()
 {
     m_viewport->resetCamera();
-}
-
-void MainWindow::deleteSelectedJoint()
-{
-    if (!m_skeleton || m_selectedJointId < 0) {
-        return;
-    }
-
-    const std::vector<int> idsToDelete = m_skeleton->jointIdsForRemoval(m_selectedJointId);
-    if (idsToDelete.empty()) {
-        return;
-    }
-
-    const bool centerDeleted = m_centerJointId >= 0 &&
-        std::find(idsToDelete.begin(), idsToDelete.end(), m_centerJointId) != idsToDelete.end();
-    int remappedCenterJointId = m_centerJointId;
-    if (m_centerJointId >= 0 && !centerDeleted) {
-        remappedCenterJointId -= static_cast<int>(std::count_if(idsToDelete.begin(),
-                                                                 idsToDelete.end(),
-                                                                 [this](int jointId) {
-                                                                     return jointId < m_centerJointId;
-                                                                 }));
-    }
-
-    const int deletedCount = m_skeleton->removeJointSubtree(m_selectedJointId);
-
-    m_jointModel->refresh();
-    m_planarWidget->setSkeleton(m_skeleton);
-    updateChains();
-    updateDiagnostics();
-    updateLabeling();
-    updateAnimationActions();
-    m_jointView->clearSelection();
-    selectJointById(-1);
-
-    if (centerDeleted) {
-        m_centerJointId = -1;
-        m_viewport->clearCenterJoint();
-        m_resetCenterAction->setEnabled(false);
-    } else if (remappedCenterJointId >= 0) {
-        m_centerJointId = remappedCenterJointId;
-        m_viewport->setCenterJoint(m_centerJointId);
-    } else {
-        m_viewport->resetCamera();
-    }
-
-    statusBar()->showMessage(QStringLiteral("Deleted %1 joint(s)").arg(deletedCount), 3000);
 }
 
 void MainWindow::showPlanarSkeleton()
@@ -309,7 +342,6 @@ void MainWindow::stopAnimation()
         m_skeleton->resetPose();
         m_viewport->update();
         m_planarWidget->refreshLayout();
-        updateLabeling();
     }
     updateAnimationActions();
 }
@@ -328,7 +360,6 @@ void MainWindow::advanceAnimation()
     if (m_planarWidget->isVisible()) {
         m_planarWidget->refreshLayout();
     }
-    updateLabeling();
 }
 
 void MainWindow::updateSelectedJoint(const QModelIndex& current)
@@ -363,7 +394,7 @@ void MainWindow::selectJointById(int jointId)
     m_viewport->setSelectedJoint(m_selectedJointId);
     m_planarWidget->setSelectedJoint(m_selectedJointId);
     m_setCenterAction->setEnabled(m_selectedJointId >= 0);
-    m_deleteJointAction->setEnabled(m_selectedJointId >= 0);
+    refreshEditor();
 
     if (!m_jointView) {
         return;
@@ -384,27 +415,35 @@ void MainWindow::selectJointById(int jointId)
 
 void MainWindow::updateLabeling()
 {
-    if (!m_skeleton ||
-        m_labelingAlgorithmIndex < 0 ||
-        m_labelingAlgorithmIndex >= static_cast<int>(m_labelingAlgorithms.size()) ||
-        m_labelingAlgorithms[static_cast<size_t>(m_labelingAlgorithmIndex)]->id() == QStringLiteral("none")) {
-        m_labeling.reset();
-    } else {
-        m_labeling = std::make_shared<SkeletonLabeling>(
-            m_labelingAlgorithms[static_cast<size_t>(m_labelingAlgorithmIndex)]->label(*m_skeleton));
-    }
+    if (!m_skeleton || m_labelingAlgorithmIndex < 0 ||
+        m_labelingAlgorithmIndex >= static_cast<int>(m_labelingAlgorithms.size())) return;
+    // The automatic snapshot is separate from edits and their undo history.
+    auto& algorithm = m_labelingAlgorithms[static_cast<size_t>(m_labelingAlgorithmIndex)];
+    m_project.automatic = algorithm->label(*m_skeleton);
+    m_project.algorithmId = algorithm->id();
+    m_project.algorithmVersion = QStringLiteral("1");
+    m_project.algorithmConfig = currentAnalysisConfig();
+    m_project.clipIndex = m_skeleton->hasAnimations() ? 0 : -1;
+    m_analysisDirty = true;
+    publishLabels();
+}
 
+void MainWindow::publishLabels()
+{
+    m_labeling = std::make_shared<SkeletonLabeling>(m_project.effectiveLabels());
     m_jointModel->setLabeling(m_labeling);
+    m_jointModel->setManualOverrides(m_project.overrides);
     m_viewport->setLabeling(m_labeling);
     m_planarWidget->setLabeling(m_labeling);
     m_legendWidget->setLabelingEnabled(isLabelingEnabled());
+    refreshEditor();
+    filterJoints();
+    updateDocumentState();
 }
 
 bool MainWindow::isLabelingEnabled() const
 {
-    return m_labelingAlgorithmIndex >= 0 &&
-        m_labelingAlgorithmIndex < static_cast<int>(m_labelingAlgorithms.size()) &&
-        m_labelingAlgorithms[static_cast<size_t>(m_labelingAlgorithmIndex)]->id() != QStringLiteral("none");
+    return m_skeleton && m_labeling;
 }
 
 void MainWindow::updateAnimationActions()
@@ -601,171 +640,187 @@ void MainWindow::refreshDefaultSkeletonMenu()
     }
 }
 
-void MainWindow::createActions()
+void MainWindow::openProject()
 {
-    auto* fileMenu = menuBar()->addMenu(QStringLiteral("File"));
-    auto* openAction = fileMenu->addAction(QStringLiteral("Open Skeleton..."));
-    connect(openAction, &QAction::triggered, this, &MainWindow::openSkeleton);
-
-    m_defaultSkeletonMenu = fileMenu->addMenu(QStringLiteral("Default Skeletons"));
-    connect(m_defaultSkeletonMenu, &QMenu::aboutToShow, this, &MainWindow::refreshDefaultSkeletonMenu);
-    refreshDefaultSkeletonMenu();
-
-    auto* viewMenu = menuBar()->addMenu(QStringLiteral("View"));
-    auto* planarAction = viewMenu->addAction(QStringLiteral("Planar Skeleton"));
-    connect(planarAction, &QAction::triggered, this, &MainWindow::showPlanarSkeleton);
-    auto* legendAction = viewMenu->addAction(QStringLiteral("Color Legend"));
-    connect(legendAction, &QAction::triggered, this, &MainWindow::showColorLegend);
-    auto* analysisSettingsAction = viewMenu->addAction(QStringLiteral("Analysis Settings"));
-    connect(analysisSettingsAction, &QAction::triggered, this, &MainWindow::showAnalysisSettings);
-
-    auto* labelingMenu = menuBar()->addMenu(QStringLiteral("Labeling"));
-    m_labelingActionGroup = new QActionGroup(this);
-    m_labelingActionGroup->setExclusive(true);
-    for (int i = 0; i < static_cast<int>(m_labelingAlgorithms.size()); ++i) {
-        auto* action = labelingMenu->addAction(m_labelingAlgorithms[static_cast<size_t>(i)]->name());
-        action->setCheckable(true);
-        action->setData(i);
-        if (i == m_labelingAlgorithmIndex) {
-            action->setChecked(true);
-        }
-        m_labelingActionGroup->addAction(action);
-    }
-    connect(m_labelingActionGroup, &QActionGroup::triggered, this, [this](QAction* action) {
-        applyLabelingAlgorithm(action->data().toInt());
-    });
-
-    auto* toolbar = addToolBar(QStringLiteral("Main"));
-    toolbar->setMovable(false);
-
-    toolbar->addAction(openAction);
-    toolbar->addAction(planarAction);
-    toolbar->addAction(legendAction);
-    toolbar->addAction(analysisSettingsAction);
-
-    m_highlightLeavesAction = toolbar->addAction(QStringLiteral("Highlight Leaves"));
-    m_highlightLeavesAction->setCheckable(true);
-    connect(m_highlightLeavesAction, &QAction::toggled, this, &MainWindow::setHighlightLeaves);
-
-    m_highlightChainsAction = toolbar->addAction(QStringLiteral("Highlight Chains"));
-    m_highlightChainsAction->setCheckable(true);
-    m_highlightChainsAction->setChecked(m_highlightChains);
-    connect(m_highlightChainsAction, &QAction::toggled, this, &MainWindow::setHighlightChains);
-
-    m_showAxesAction = toolbar->addAction(QStringLiteral("Show Axes"));
-    m_showAxesAction->setCheckable(true);
-    m_showAxesAction->setChecked(true);
-    connect(m_showAxesAction, &QAction::toggled, this, &MainWindow::setShowAxes);
-
-    m_setCenterAction = toolbar->addAction(QStringLiteral("Set Center Joint"));
-    m_setCenterAction->setEnabled(false);
-    connect(m_setCenterAction, &QAction::triggered, this, &MainWindow::setSelectedJointAsCenter);
-
-    m_resetCenterAction = toolbar->addAction(QStringLiteral("Reset Center"));
-    m_resetCenterAction->setEnabled(false);
-    connect(m_resetCenterAction, &QAction::triggered, this, &MainWindow::resetCenterJoint);
-
-    m_deleteJointAction = toolbar->addAction(QStringLiteral("Delete Joint"));
-    m_deleteJointAction->setShortcut(QKeySequence::Delete);
-    m_deleteJointAction->setEnabled(false);
-    connect(m_deleteJointAction, &QAction::triggered, this, &MainWindow::deleteSelectedJoint);
-
-    m_playAnimationAction = toolbar->addAction(QStringLiteral("Play Animation"));
-    m_playAnimationAction->setEnabled(false);
-    connect(m_playAnimationAction, &QAction::triggered, this, &MainWindow::playAnimation);
-
-    m_stopAnimationAction = toolbar->addAction(QStringLiteral("Stop Animation"));
-    m_stopAnimationAction->setEnabled(false);
-    connect(m_stopAnimationAction, &QAction::triggered, this, &MainWindow::stopAnimation);
-
-    auto* resetAction = toolbar->addAction(QStringLiteral("Reset View"));
-    connect(resetAction, &QAction::triggered, this, &MainWindow::resetView);
+    const QString path = QFileDialog::getOpenFileName(this, tr("Открыть разметку"), {}, tr("BoneViz JSON (*.json)"));
+    if (path.isEmpty()) return;
+    loadProjectFromFile(path);
 }
 
-void MainWindow::createDock()
+bool MainWindow::openFile(const QString& path)
 {
-    auto* dock = new QDockWidget(QStringLiteral("Joints"), this);
-    dock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
+    return QFileInfo(path).suffix().compare(QStringLiteral("json"), Qt::CaseInsensitive) == 0
+        ? loadProjectFromFile(path) : loadSkeletonFromFile(path);
+}
 
-    m_jointView = new QTableView(dock);
-    m_jointView->setModel(m_jointModel);
-    m_jointView->setSelectionBehavior(QAbstractItemView::SelectRows);
-    m_jointView->setSelectionMode(QAbstractItemView::SingleSelection);
-    m_jointView->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    m_jointView->horizontalHeader()->setStretchLastSection(true);
-    m_jointView->verticalHeader()->hide();
+bool MainWindow::loadProjectFromFile(const QString& path)
+{
+    QString error;
+    auto project = LabelingProject::load(path, &error);
+    if (!project) { QMessageBox::critical(this, tr("Не удалось открыть разметку"), error); return false; }
+    if (project->clipIndex > 0) {
+        QMessageBox::critical(this, tr("Неподдерживаемый клип"), tr("В этой версии разметка и просмотр поддерживают только первый клип."));
+        return false;
+    }
+    SkeletonImporter importer;
+    auto skeleton = importer.loadFromFile(project->assetPath);
+    if (!skeleton) { QMessageBox::critical(this, tr("Не удалось открыть исходный скелет"), importer.lastError()); return false; }
+    if (!project->matchesSkeleton(*skeleton, &error)) {
+        QMessageBox::critical(this, tr("Разметка не соответствует скелету"), error); return false;
+    }
+    // Complete validation first. A failed open never discards the current work.
+    if (!maybeSave()) return false;
+    project = LabelingProject::load(path, &error);
+    if (!project) {
+        QMessageBox::critical(this, tr("Разметка изменилась во время открытия"), error);
+        return false;
+    }
+    if (project->clipIndex > 0) {
+        QMessageBox::critical(this, tr("Неподдерживаемый клип"), tr("В этой версии разметка и просмотр поддерживают только первый клип."));
+        return false;
+    }
+    // Saving may have overwritten the requested JSON with another project's
+    // asset. Re-import that exact asset: equal hierarchy does not imply equal
+    // geometry, rest transforms or animation data.
+    skeleton = importer.loadFromFile(project->assetPath);
+    if (!skeleton) {
+        QMessageBox::critical(this, tr("Не удалось открыть исходный скелет"), importer.lastError());
+        return false;
+    }
+    if (!project->matchesSkeleton(*skeleton, &error)) {
+        QMessageBox::critical(this, tr("Разметка не соответствует скелету"), error);
+        return false;
+    }
+    m_undoStack->clear();
+    m_project = std::move(*project);
+    m_projectPath = path;
+    m_analysisDirty = false;
+    adoptSkeleton(std::make_shared<Skeleton>(std::move(*skeleton)));
+    for (int i = 0; i < static_cast<int>(m_labelingAlgorithms.size()); ++i) {
+        if (m_labelingAlgorithms[i]->id() == m_project.algorithmId) {
+            m_labelingAlgorithmIndex = i;
+            break;
+        }
+    }
+    for (auto* action : m_labelingActionGroup->actions()) {
+        const QSignalBlocker blocker(action);
+        action->setChecked(action->data().toInt() == m_labelingAlgorithmIndex);
+    }
+    // Display the saved snapshot, never silently recompute it on open.
+    publishLabels();
+    m_undoStack->setClean();
+    statusBar()->showMessage(tr("Разметка восстановлена. Пересчёт использует текущие параметры анализа; ручные правки сохранятся."), 10000);
+    return true;
+}
 
-    connect(m_jointView->selectionModel(),
-            &QItemSelectionModel::currentRowChanged,
-            this,
-            &MainWindow::updateSelectedJoint);
+bool MainWindow::saveProject(bool saveAs)
+{
+    if (!m_skeleton) return false;
+    QString path = m_projectPath;
+    if (saveAs || path.isEmpty()) {
+        const QString suggested = path.isEmpty()
+            ? QFileInfo(m_project.assetPath).absolutePath() + QLatin1Char('/') + QFileInfo(m_project.assetPath).completeBaseName() + QStringLiteral(".boneviz.json")
+            : path;
+        path = QFileDialog::getSaveFileName(this, tr("Сохранить разметку"), suggested, tr("BoneViz JSON (*.json)"));
+        if (path.isEmpty()) return false;
+        if (!path.endsWith(QStringLiteral(".json"), Qt::CaseInsensitive)) path += QStringLiteral(".json");
+    }
+    QString error;
+    if (!m_project.save(path, &error)) { QMessageBox::critical(this, tr("Разметка не сохранена"), error); return false; }
+    m_projectPath = path;
+    m_analysisDirty = false;
+    m_undoStack->setClean();
+    updateDocumentState();
+    statusBar()->showMessage(tr("Разметка сохранена: %1").arg(QFileInfo(path).fileName()), 5000);
+    return true;
+}
 
-    dock->setWidget(m_jointView);
-    addDockWidget(Qt::LeftDockWidgetArea, dock);
+bool MainWindow::maybeSave()
+{
+    if (!isWindowModified()) return true;
+    const auto answer = QMessageBox::warning(this, tr("Несохранённая разметка"),
+        tr("Сохранить изменения разметки перед продолжением?"),
+        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
+    if (answer == QMessageBox::Cancel) return false;
+    return answer != QMessageBox::Save || saveProject();
+}
 
-    auto* chainsDock = new QDockWidget(QStringLiteral("Chains"), this);
-    chainsDock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea | Qt::BottomDockWidgetArea);
+void MainWindow::closeEvent(QCloseEvent* event)
+{
+    if (maybeSave()) event->accept(); else event->ignore();
+}
 
-    m_chainView = new QTableWidget(chainsDock);
-    m_chainView->setColumnCount(38);
-    m_chainView->setHorizontalHeaderLabels({
-        QStringLiteral("ID"),
-        QStringLiteral("Joints"),
-        QStringLiteral("Bones"),
-        QStringLiteral("Length"),
-        QStringLiteral("Terminal"),
-        QStringLiteral("Side"),
-        QStringLiteral("Pair"),
-        QStringLiteral("Pair Conf"),
-        QStringLiteral("Centerline"),
-        QStringLiteral("Center Score"),
-        QStringLiteral("Static Role"),
-        QStringLiteral("Static Conf"),
-        QStringLiteral("Static 2nd"),
-        QStringLiteral("Static 2 Conf"),
-        QStringLiteral("Static Probs"),
-        QStringLiteral("End Amp"),
-        QStringLiteral("End Path"),
-        QStringLiteral("Mean Vel"),
-        QStringLiteral("Angular"),
-        QStringLiteral("Contact"),
-        QStringLiteral("Contact Dur"),
-        QStringLiteral("Contact Segs"),
-        QStringLiteral("Contact Phase"),
-        QStringLiteral("Motion Role"),
-        QStringLiteral("Motion Conf"),
-        QStringLiteral("Motion 2nd"),
-        QStringLiteral("Motion 2 Conf"),
-        QStringLiteral("Motion Probs"),
-        QStringLiteral("Final Role"),
-        QStringLiteral("Final Conf"),
-        QStringLiteral("Final 2nd"),
-        QStringLiteral("Final 2 Conf"),
-        QStringLiteral("Final Gap"),
-        QStringLiteral("Conflict"),
-        QStringLiteral("Final Probs"),
-        QStringLiteral("Subtree"),
-        QStringLiteral("Root Dist"),
-        QStringLiteral("Direction"),
-    });
-    m_chainView->setSelectionBehavior(QAbstractItemView::SelectRows);
-    m_chainView->setSelectionMode(QAbstractItemView::SingleSelection);
-    m_chainView->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    m_chainView->horizontalHeader()->setStretchLastSection(true);
-    m_chainView->verticalHeader()->hide();
-    connect(m_chainView, &QTableWidget::cellClicked, this, &MainWindow::updateSelectedChain);
+void MainWindow::refreshEditor()
+{
+    if (!m_categoryCombo) return;
+    const bool selected = m_skeleton && m_labeling && m_selectedJointId >= 0 &&
+        m_selectedJointId < static_cast<int>(m_skeleton->joints.size());
+    m_categoryCombo->setEnabled(selected);
+    m_resetLabelButton->setEnabled(selected && m_project.overrides.count(m_selectedJointId));
+    const QSignalBlocker blocker(m_categoryCombo);
+    if (!selected) {
+        m_categoryCombo->setCurrentIndex(-1);
+        m_jointDetails->setText(tr("Выберите сустав в списке или на 2D-схеме."));
+        return;
+    }
+    const auto category = m_labeling->categoryForJoint(m_selectedJointId);
+    m_categoryCombo->setCurrentIndex(m_categoryCombo->findData(static_cast<int>(category)));
+    const auto& joint = m_skeleton->joints[m_selectedJointId];
+    const QString source = m_project.overrides.count(m_selectedJointId) ? tr("Ручная правка") : tr("Автоматическая метка");
+    m_jointDetails->setText(QStringLiteral("%1\n%2 • %3\n%4: %5")
+        .arg(QString::fromStdString(joint.name), source, boneCategoryName(category), tr("Авто"),
+             boneCategoryName(m_project.automatic.categoryForJoint(m_selectedJointId))));
+}
 
-    chainsDock->setWidget(m_chainView);
-    addDockWidget(Qt::BottomDockWidgetArea, chainsDock);
+void MainWindow::editLabel(bool reset)
+{
+    if (!m_skeleton || !m_labeling || m_selectedJointId < 0) return;
+    const int id = m_selectedJointId;
+    const auto found = m_project.overrides.find(id);
+    const std::optional<BoneCategory> before = found == m_project.overrides.end()
+        ? std::nullopt : std::optional<BoneCategory>(found->second);
+    const std::optional<BoneCategory> after = reset ? std::nullopt :
+        std::optional<BoneCategory>(static_cast<BoneCategory>(m_categoryCombo->currentData().toInt()));
+    if (before == after) return;
+    m_undoStack->push(new OverrideCommand([this, id](std::optional<BoneCategory> value) {
+        if (value) m_project.overrides[id] = *value; else m_project.overrides.erase(id);
+        publishLabels();
+    }, before, after, reset ? tr("Сброс ручной метки") : tr("Изменение категории")));
+    updateDocumentState();
+}
 
-    auto* diagnosticsDock = new QDockWidget(QStringLiteral("Diagnostics"), this);
-    diagnosticsDock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea | Qt::BottomDockWidgetArea);
+void MainWindow::filterJoints()
+{
+    if (!m_jointView || !m_jointSearch || !m_unknownOnly || !m_skeleton) return;
+    for (int row = 0; row < m_jointModel->rowCount(); ++row) {
+        const auto& joint = m_skeleton->joints[row];
+        const bool nameMatches = QString::fromStdString(joint.name).contains(m_jointSearch->text(), Qt::CaseInsensitive);
+        const bool categoryMatches = !m_unknownOnly->isChecked() || !m_labeling ||
+            m_labeling->categoryForJoint(joint.id) == BoneCategory::Unknown;
+        m_jointView->setRowHidden(row, !nameMatches || !categoryMatches);
+    }
+}
 
-    m_diagnosticsView = new QTextEdit(diagnosticsDock);
-    m_diagnosticsView->setReadOnly(true);
-    m_diagnosticsView->setLineWrapMode(QTextEdit::NoWrap);
-    m_diagnosticsView->setPlainText(QStringLiteral("No skeleton loaded."));
-
-    diagnosticsDock->setWidget(m_diagnosticsView);
-    addDockWidget(Qt::RightDockWidgetArea, diagnosticsDock);
+void MainWindow::updateDocumentState()
+{
+    const bool loaded = static_cast<bool>(m_skeleton);
+    const bool dirty = loaded && (m_analysisDirty || !m_undoStack->isClean());
+    setWindowModified(dirty);
+    const QString title = !m_projectPath.isEmpty() ? QFileInfo(m_projectPath).fileName() :
+        loaded ? QFileInfo(m_project.assetPath).fileName() : tr("Разметка скелетов");
+    setWindowTitle(title + QStringLiteral("[*] — BoneViz"));
+    if (m_saveAction) m_saveAction->setEnabled(loaded);
+    if (m_saveAsAction) m_saveAsAction->setEnabled(loaded);
+    if (m_autoLabelAction) m_autoLabelAction->setEnabled(loaded);
+    if (!loaded || !m_summary) return;
+    const int unknown = m_labeling ? static_cast<int>(std::count(m_labeling->categories.begin(), m_labeling->categories.end(), BoneCategory::Unknown)) : 0;
+    const QString clip = m_skeleton->hasAnimations()
+        ? tr("Анализ и просмотр: первый клип «%1» (1 из %2)")
+              .arg(QString::fromStdString(m_skeleton->animations.front().name)).arg(m_skeleton->animations.size())
+        : tr("Без анимации • анализ статической структуры");
+    m_summary->setText(tr("%1 • %2 суставов • Unknown: %3 • Правок: %4\n%5\nКатегории legacy, предварительные • %6")
+        .arg(QFileInfo(m_project.assetPath).fileName()).arg(m_skeleton->joints.size()).arg(unknown)
+        .arg(m_project.overrides.size()).arg(clip, m_project.algorithmId));
+    m_summary->setTextFormat(Qt::PlainText);
+    m_summary->setToolTip(tr("Предварительные эвристические категории требуют ручной проверки. Пересчёт использует текущие параметры из меню Дополнительно."));
 }

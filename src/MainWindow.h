@@ -1,6 +1,7 @@
 #pragma once
 
 #include "SkeletonImporter.h"
+#include "LabelingProject.h"
 #include "SkeletonAnalysis.h"
 #include "AnalysisSettingsWidget.h"
 #include "labeling/SkeletonLabeling.h"
@@ -24,12 +25,20 @@ class QTableView;
 class QTableWidget;
 class QTextEdit;
 class QTimer;
+class QLabel;
+class QComboBox;
+class QPushButton;
+class QLineEdit;
+class QCheckBox;
+class QUndoStack;
+class QCloseEvent;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
 
 public:
     explicit MainWindow(QWidget* parent = nullptr);
+    bool openFile(const QString& path);
 
 private slots:
     void openSkeleton();
@@ -39,7 +48,6 @@ private slots:
     void setSelectedJointAsCenter();
     void resetCenterJoint();
     void resetView();
-    void deleteSelectedJoint();
     void showPlanarSkeleton();
     void showColorLegend();
     void showAnalysisSettings();
@@ -51,7 +59,21 @@ private slots:
     void updateSelectedJoint(const QModelIndex& current);
     void updateSelectedChain(int row, int column);
 
+protected:
+    void closeEvent(QCloseEvent* event) override;
+
 private:
+    void openProject();
+    bool loadProjectFromFile(const QString& path);
+    bool saveProject(bool saveAs = false);
+    bool maybeSave();
+    void adoptSkeleton(std::shared_ptr<Skeleton> skeleton);
+    void publishLabels();
+    void refreshEditor();
+    void editLabel(bool reset);
+    void updateDocumentState();
+    void filterJoints();
+    void applyUiStyle();
     void createActions();
     void createDock();
     bool loadSkeletonFromFile(const QString& path);
@@ -80,7 +102,6 @@ private:
     QAction* m_showAxesAction = nullptr;
     QAction* m_setCenterAction = nullptr;
     QAction* m_resetCenterAction = nullptr;
-    QAction* m_deleteJointAction = nullptr;
     QAction* m_playAnimationAction = nullptr;
     QAction* m_stopAnimationAction = nullptr;
     int m_selectedJointId = -1;
@@ -95,5 +116,18 @@ private:
     std::vector<SkeletonAnalysisChain> m_chains;
     std::vector<ChainMotionFeatures> m_chainMotionFeatures;
     int m_selectedChainId = -1;
-    bool m_highlightChains = true;
+    bool m_highlightChains = false;
+    LabelingProject m_project;
+    QString m_projectPath;
+    bool m_analysisDirty = false;
+    QUndoStack* m_undoStack = nullptr;
+    QAction* m_saveAction = nullptr;
+    QAction* m_saveAsAction = nullptr;
+    QAction* m_autoLabelAction = nullptr;
+    QLabel* m_summary = nullptr;
+    QLabel* m_jointDetails = nullptr;
+    QComboBox* m_categoryCombo = nullptr;
+    QPushButton* m_resetLabelButton = nullptr;
+    QLineEdit* m_jointSearch = nullptr;
+    QCheckBox* m_unknownOnly = nullptr;
 };

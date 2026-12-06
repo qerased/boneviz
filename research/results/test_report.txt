@@ -1,0 +1,16 @@
+test_boundary_endpoints_and_bent_path (test_model.ModelTests.test_boundary_endpoints_and_bent_path) ... ok
+test_correspondence_requires_information (test_model.ModelTests.test_correspondence_requires_information) ... ok
+test_degenerate_geometry_rejected (test_model.ModelTests.test_degenerate_geometry_rejected) ... ok
+test_exact_boundary_and_existing_vertex_flip (test_model.ModelTests.test_exact_boundary_and_existing_vertex_flip) ... ok
+test_hierarchy_and_contact_counterexample (test_model.ModelTests.test_hierarchy_and_contact_counterexample) ... ok
+test_ik_known_solutions_and_boundaries (test_model.ModelTests.test_ik_known_solutions_and_boundaries) ... ok
+test_invalid_graphs_rejected (test_model.ModelTests.test_invalid_graphs_rejected) ... ok
+test_joint_suppression_is_not_kinematic_equivalence (test_model.ModelTests.test_joint_suppression_is_not_kinematic_equivalence) ... ok
+test_seeded_experiment_properties (test_model.ModelTests.test_seeded_experiment_properties) ... ok
+test_suppression_provenance_and_protected_joint (test_model.ModelTests.test_suppression_provenance_and_protected_joint) ... ok
+test_three_link_witness (test_model.ModelTests.test_three_link_witness) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 0.028s
+
+OK

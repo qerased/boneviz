@@ -1,43 +1,63 @@
 # BoneViz
 
-Minimal C++ skeleton visualization tool.
+Просмотр скелетов и проверка предварительной разметки. C++20 / Qt6 / Assimp.
+Текущие категории и эвристики — baseline курсовой, их точность не установлена.
+Полноценный перенос движения между скелетами пока не реализован.
 
-## Requirements
+## Сборка и запуск
 
-- C++20 compiler
-- CMake 3.20+
-- Qt 6 with `Widgets`, `OpenGLWidgets`, and `OpenGL`
-- assimp
-
-On Ubuntu/Debian:
-
-```bash
-sudo apt update
-sudo apt install build-essential cmake qt6-base-dev libassimp-dev
-```
-
-## Get The Code
+Нужны CMake 3.20+, C++20, Qt6 Core/Gui/Widgets/OpenGLWidgets/OpenGL и Assimp.
+На Debian/Ubuntu зависимости: `build-essential cmake qt6-base-dev libassimp-dev`.
+Для тестов дополнительно Python3 и, на Linux без экрана, `xvfb xauth`.
 
 ```bash
-git clone git@github.com:qerased/boneviz.git
-cd boneviz
-```
-
-If the repository is already cloned:
-
-```bash
-git pull
-```
-
-## Build
-
-```bash
-cmake -S . -B build
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
 cmake --build build -j
+ctest --test-dir build --output-on-failure
+./build/boneviz
+# Можно сразу открыть исходный скелет или сохранённую разметку:
+./build/boneviz skeletons/pig.fbx
 ```
 
-## Run
+Загрузить → проверить цветные категории → выбрать сустав и исправить категорию → сохранить JSON.
+Ручные правки поддерживают undo/redo и сохраняются при перерасчёте.
+Поиск и фильтр Unknown помогают проверять результат. Цепочки, параметры и диагностика находятся
+в дополнительных панелях. Мышь в 3D управляет камерой; сустав выбирается в списке или 2D-схеме.
+GUI анализирует и воспроизводит первый клип; сохранённые проекты с другим клипом отвергаются.
+
+JSON хранит автоматические метки отдельно от ручных, конфигурацию, версию импортёра,
+структурные идентификаторы и отпечаток исходного asset. Для glTF/GLB учитываются объявленные
+локальные buffers/images; удалённые зависимости не поддерживаются. JSON ссылается на исходный
+asset и не содержит его копии: переносить нужно оба. Изменённый исходник требует нового проекта.
+
+## Воспроизводимый отчёт без GUI
 
 ```bash
-./build/boneviz
+./build/boneviz_report --output report.json skeletons
+./build/boneviz_report --static skeletons/pig.fbx
+./build/boneviz_report --samples 120 --clip 0 skeletons/pig.fbx
+./build/boneviz_report --algorithm name skeletons/pig.fbx
 ```
+
+Каталог сканируется по FBX, отдельные файлы импортируются через Assimp.
+Отчёт содержит ошибки импорта, метки, config, SHA-256, ревизию/отпечаток исходного кода,
+время операций и предупреждения. `accuracy: null` означает отсутствие эталона; доля известных
+категорий не является точностью. Если зависимости нельзя безопасно перечислить, файловый
+вывод запрещён; отчёт об ошибках можно получить в stdout. Коды выхода: 0 — успех,
+1 — ошибка одного или нескольких входов, 2 — неверная конфигурация/ошибка записи.
+
+Для сборки без Widgets/OpenGL: `cmake -S . -B build-headless -DBONEVIZ_BUILD_GUI=OFF`.
+
+## Устройство
+
+- `boneviz_core`: скелет, анализ, диагностика и legacy-эвристики; Qt Core/Gui.
+- `boneviz_io`: Assimp и формат проекта.
+- `boneviz_ui`: desktop-интерфейс; `MainWindowUi.cpp` отделяет компоновку от сценариев.
+- `boneviz_report`: CLI для пакетных экспериментов.
+- `tests`: sampling, JSON, CLI и GUI workflow. GUI-тест регистрируется при наличии xvfb-run.
+- [research](research/README.md): независимые синтетические опыты над метрическими деревьями,
+  неоднозначностью соответствий и кинематикой. Python standard library, 11 тестов.
+
+Масштаб/единицы импорта, технические узлы, Y-up и различение анатомии и функции остаются
+исследовательскими ограничениями. Полная математическая записка и литературный обзор лежат
+в соседней папке workspace `../docs/iteration_01/`; она не входит в этот Git-репозиторий.

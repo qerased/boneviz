@@ -43,6 +43,8 @@ struct Joint {
     bool isLeaf = false;
 };
 
+enum class AnimationTimeMode { Loop, Clamp };
+
 class Skeleton {
 public:
     std::vector<Joint> joints;
@@ -53,7 +55,8 @@ public:
     void computeGlobalTransforms();
     void computeLeafFlags();
     void resetPose();
-    bool applyAnimation(size_t animationIndex, double timeInSeconds);
+    bool applyAnimation(size_t animationIndex, double timeInSeconds,
+                        AnimationTimeMode mode = AnimationTimeMode::Loop);
     bool hasAnimations() const;
     double animationDurationSeconds(size_t animationIndex) const;
     std::vector<int> descendantIds(int jointId);

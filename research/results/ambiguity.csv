@@ -1,0 +1,7 @@
+case,source_lengths,target_lengths,use_metric,use_landmark,maps,count
+equal_topology,"[1, 1]","[1, 1]",False,False,"[[0, 1], [1, 0]]",2
+equal_metric,"[1, 1]","[1, 1]",True,False,"[[0, 1], [1, 0]]",2
+unequal_topology,"[1, 2]","[2, 1]",False,False,"[[0, 1], [1, 0]]",2
+unequal_metric,"[1, 2]","[2, 1]",True,False,"[[1, 0]]",1
+equal_with_landmark,"[1, 1]","[1, 1]",True,True,"[[0, 1]]",1
+two_to_four,"[1, 1]","[1, 1, 1, 1]",False,False,[],0

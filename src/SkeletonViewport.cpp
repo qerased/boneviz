@@ -77,12 +77,43 @@ void SkeletonViewport::clearCenterJoint()
 
 void SkeletonViewport::resetCamera()
 {
-    const float radius = m_skeleton && !m_skeleton->empty() ? m_skeleton->radius() : 1.0f;
     m_target = m_skeleton && !m_skeleton->empty() ? centeredSkeletonCenter() : QVector3D();
     m_pan = {};
-    m_distance = std::max(radius * 2.8f, 1.0f);
+    m_distance = 1.0f;
     m_yaw = 35.0f;
     m_pitch = -20.0f;
+    m_sceneRadius = 1.0f;
+    if (m_skeleton && !m_skeleton->empty()) {
+        // Fit rendered positions, without the analysis radius's unit-sized floor.
+        float radius = 0.0f;
+        for (const auto& joint : m_skeleton->joints)
+            radius = std::max(radius, (joint.globalPosition - originOffset() - m_target).length());
+        if (std::isfinite(radius) && radius > 0.0f) m_sceneRadius = radius;
+
+        const QVector3D backward = (cameraPosition() - m_target).normalized();
+        const QVector3D right = QVector3D::crossProduct(-backward, QVector3D(0, 1, 0)).normalized();
+        const QVector3D up = QVector3D::crossProduct(right, -backward).normalized();
+        float minX = 0, maxX = 0, minY = 0, maxY = 0;
+        bool first = true;
+        for (const auto& joint : m_skeleton->joints) {
+            const QVector3D p = joint.globalPosition - originOffset() - m_target;
+            const float x = QVector3D::dotProduct(p, right), y = QVector3D::dotProduct(p, up);
+            if (first) { minX = maxX = x; minY = maxY = y; first = false; }
+            minX = std::min(minX, x); maxX = std::max(maxX, x);
+            minY = std::min(minY, y); maxY = std::max(maxY, y);
+        }
+        m_target += right * ((minX + maxX) * 0.5f) + up * ((minY + maxY) * 0.5f);
+        constexpr float tanHalfVerticalFov = 0.41421356f; // 45 degrees
+        const float aspect = static_cast<float>(std::max(width(), 1)) / std::max(height(), 1);
+        m_distance = m_sceneRadius * 0.05f;
+        for (const auto& joint : m_skeleton->joints) {
+            const QVector3D p = joint.globalPosition - originOffset() - m_target;
+            const float extent = std::max(std::abs(QVector3D::dotProduct(p, right)) / (tanHalfVerticalFov * aspect),
+                                          std::abs(QVector3D::dotProduct(p, up)) / tanHalfVerticalFov);
+            m_distance = std::max(m_distance, QVector3D::dotProduct(p, backward) +
+                                 std::max(extent * 1.15f, m_sceneRadius * 0.05f));
+        }
+    }
     update();
 }
 
@@ -148,7 +179,7 @@ void SkeletonViewport::wheelEvent(QWheelEvent* event)
 {
     const float steps = static_cast<float>(event->angleDelta().y()) / 120.0f;
     m_distance *= std::pow(0.85f, steps);
-    m_distance = std::clamp(m_distance, 0.05f, 100000.0f);
+    m_distance = std::clamp(m_distance, m_sceneRadius * 0.02f, m_sceneRadius * 1000.0f);
     update();
 }
 
@@ -163,7 +194,15 @@ QMatrix4x4 SkeletonViewport::projectionMatrix() const
 {
     QMatrix4x4 projection;
     const float aspect = height() > 0 ? static_cast<float>(width()) / static_cast<float>(height()) : 1.0f;
-    projection.perspective(45.0f, aspect, 0.01f, std::max(m_distance * 20.0f, 100.0f));
+    // Re-evaluate depth bounds while playing, but keep the user's camera fixed.
+    const QVector3D eye = cameraPosition();
+    const QVector3D forward = (m_target + m_pan - eye).normalized();
+    float farDepth = m_distance + m_sceneRadius;
+    if (m_skeleton) {
+        for (const auto& joint : m_skeleton->joints)
+            farDepth = std::max(farDepth, QVector3D::dotProduct(joint.globalPosition - originOffset() - eye, forward) + m_sceneRadius);
+    }
+    projection.perspective(45.0f, aspect, m_sceneRadius * 0.001f, farDepth);
     return projection;
 }
 

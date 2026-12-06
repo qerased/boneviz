@@ -971,7 +971,7 @@ SkeletonMotionAnalysis SkeletonAnalysis::sampleMotion(const Skeleton& skeleton, 
         const double t = analysis.sampleCount > 1
             ? analysis.durationSeconds * static_cast<double>(frameIndex) / static_cast<double>(analysis.sampleCount - 1)
             : 0.0;
-        sampledSkeleton.applyAnimation(animationIndex, t);
+        sampledSkeleton.applyAnimation(animationIndex, t, AnimationTimeMode::Clamp);
 
         SkeletonMotionFrame frame;
         frame.timeSeconds = t;
