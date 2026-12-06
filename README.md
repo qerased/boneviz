@@ -1,6 +1,6 @@
 # BoneViz
 
-Minimal Qt/C++ skeleton visualization tool.
+Minimal C++ skeleton visualization tool.
 
 ## Requirements
 
